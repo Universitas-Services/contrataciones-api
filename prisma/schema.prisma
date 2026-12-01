@@ -402,6 +402,11 @@ model ExpedienteContratacion {
   selladoFase4At                    DateTime?               @map("sellado_fase4_at_au_au")
   contratosFase4                    ContratoFase4[]
   decaimientosFase4                 DecaimientoFase4[]
+  contratacionDirecta               ContratacionDirecta?
+  invitadosDirecta                  ContratacionDirectaInvitado[]
+  documentosDirecta                 ContratacionDirectaDocumento[]
+  archivosDirecta                   ContratacionDirectaArchivo[]
+  contratacionDirectaFase3          ContratacionDirectaFase3?
 
   @@index([enteId, estatusProceso])
   @@index([codigoNomenclatura])
@@ -545,6 +550,12 @@ model Fase1Especificacion {
 ///
 /// `codigo` es un identificador legible (documento-01, documento-02) para que
 /// el frontend pueda pedir cada imagen sin conocer el UUID.
+enum ModalidadCatalogoContratacion {
+  GENERAL
+  CONCURSO_ABIERTO
+  CONTRATACION_DIRECTA
+}
+
 model DocumentoEjemplo {
   id          String    @id @default(uuid()) @map("id_documento_ejemplo_au_au")
   codigo      String    @unique @map("cod_documento_ejemplo_au_au") @db.VarChar(50)
@@ -557,6 +568,7 @@ model DocumentoEjemplo {
   url         String    @map("url_au_au")
   orden       Int?      @map("orden_au_au")
   activo      Boolean   @default(true) @map("activo_au_au")
+  modalidad   ModalidadCatalogoContratacion @default(GENERAL) @map("modalidad_catalogo")
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
   deletedAt   DateTime? @map("deleted_at")
@@ -608,6 +620,7 @@ model ClausulaGenerica {
   adminUniversitasId     String      @map("id_admin_universitas")
   tituloClausulaGenerica String      @map("titulo_clausula_generica") @db.VarChar(255)
   cuerpoClausulaGenerica String      @map("cuerpo_clausula_generica")
+  modalidad              ModalidadCatalogoContratacion @default(GENERAL) @map("modalidad_catalogo")
   /// Posición en la documentación. Las que no tienen orden van al final.
   orden                  Int?        @map("num_orden")
   createdAt              DateTime    @default(now()) @map("created_at")
@@ -626,6 +639,7 @@ model ClausulaBibliotecaEnte {
   enteId                   String      @map("id_ente")
   tituloClausulaBib        String      @map("titulo_clausula_bib") @db.VarChar(255)
   cuerpoClausulaBib        String      @map("cuerpo_clausula_bib")
+  modalidad               ModalidadCatalogoContratacion @default(GENERAL) @map("modalidad_catalogo")
   fechaGuardadoClausulaBib DateTime    @default(now()) @map("fecha_guardado_clausula_bib")
   updatedAt                DateTime    @updatedAt @map("updated_at")
   deletedAt                DateTime?   @map("deleted_at")
@@ -1489,10 +1503,98 @@ enum DecisionDecaimiento {
   DESIERTO
 }
 
-/// Contrato definitivo por oferente adjudicado. A diferencia de
-/// `ContratoFormalizado` (un contrato por expediente, formulario de secciones
-/// A–D), aquí hay uno por adjudicado y el cuerpo son cláusulas ordenadas, en el
-/// mismo formato que `modeloContratoData.clauses` de la Fase 1.
+/// Dictámenes y cadena documental de adjudicación en Contratación Directa.
+model ContratacionDirectaFase3 {
+  expedienteId String                 @id
+  dictamenes   Json                   @default("{}")
+  documentos  Json                   @default("[]")
+  cerradaAt   DateTime?
+  updatedAt   DateTime               @updatedAt
+  expediente  ExpedienteContratacion @relation(fields: [expedienteId], references: [id], onDelete: Cascade, map: "tb_contratacion_directa_fase3_exp_fkey")
+
+  @@map("tb_contratacion_directa_fase3")
+}
+
+model ContratacionDirecta {
+  expedienteId      String   @id @map("id_expediente")
+  modulos           Json     @default("{}")
+  fase1CerradaAt    DateTime?
+  fase2CerradaAt    DateTime?
+  desiertoFase2     Json?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  updatedBy        String?
+  expediente       ExpedienteContratacion @relation(fields: [expedienteId], references: [id], onDelete: Cascade)
+
+  @@map("tb_contratacion_directa")
+}
+
+model ContratacionDirectaInvitado {
+  id                String   @id @default(uuid())
+  expedienteId      String   @map("id_expediente")
+  proveedorId       String?
+  rif               String   @db.VarChar(20)
+  razonSocial       String   @db.VarChar(255)
+  representante     String   @db.VarChar(255)
+  correo            String   @db.VarChar(150)
+  capacidadEspecial String
+  justificacion     String
+  sinConflicto      Boolean
+  soporteId         String
+  ofertaId          String?  @unique
+  evaluacionId      String?  @unique
+  estadoRecepcion   String   @default("PENDIENTE")
+  recepcion         Json     @default("{}")
+  evaluacion        Json     @default("{}")
+  resultado         String   @default("PENDIENTE")
+  prelacion         Int?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  updatedBy         String?
+  deletedAt         DateTime?
+  expediente        ExpedienteContratacion @relation(fields: [expedienteId], references: [id], onDelete: Cascade)
+  documentos        ContratacionDirectaDocumento[]
+
+  @@unique([expedienteId, rif])
+  @@map("tb_contratacion_directa_invitado")
+}
+
+model ContratacionDirectaDocumento {
+  id                   String   @id @default(uuid())
+  expedienteId         String   @map("id_expediente")
+  invitadoId           String?
+  tipo                 String
+  nombre               String
+  mimeType             String
+  contenido            Bytes
+  version              Int
+  estaDesactualizado   Boolean  @default(false)
+  fechaGeneracion      DateTime @default(now())
+  createdBy            String
+  expediente           ExpedienteContratacion @relation(fields: [expedienteId], references: [id], onDelete: Cascade)
+  invitado              ContratacionDirectaInvitado? @relation(fields: [invitadoId], references: [id], onDelete: Cascade)
+
+  @@index([expedienteId, tipo, invitadoId], map: "tb_contratacion_directa_documento_id_expediente_tipo_invi_idx")
+  @@map("tb_contratacion_directa_documento")
+}
+
+model ContratacionDirectaArchivo {
+  id           String   @id @default(uuid())
+  expedienteId String   @map("id_expediente")
+  uso          String
+  nombre       String
+  mimeType     String
+  contenido    Bytes
+  createdAt    DateTime @default(now())
+  createdBy    String
+  expediente   ExpedienteContratacion @relation(fields: [expedienteId], references: [id], onDelete: Cascade)
+
+  @@index([expedienteId])
+  @@map("tb_contratacion_directa_archivo")
+}
+
+/// Contrato definitivo por oferente adjudicado, con cláusulas ordenadas en
+/// el mismo formato que `modeloContratoData.clauses` de la Fase 1.
 model ContratoFase4 {
   id           String @id @default(uuid())
   expedienteId String @map("id_expediente")
@@ -1501,6 +1603,7 @@ model ContratoFase4 {
   /// Lista ordenada de cláusulas: { id, instanceId, order, titulo, cuerpoHtml,
   /// kind, origen, codigo?, basamentoLegal?, variablesSugeridas? }
   clauses Json @default("[]") @map("clausulas_contrato_au_au")
+  datosDirecta Json? @map("datos_contrato_cd")
 
   estado          EstadoContratoFase4 @default(BORRADOR) @map("estado_contrato_au_au")
   montoContratoBs Decimal?            @map("monto_contrato_bs_au_au") @db.Decimal(15, 2)
@@ -1574,6 +1677,8 @@ model DecaimientoFase4 {
   // ── Paso 4A: notificación al subsiguiente ──────────────────────────
   numNotificacionAdjudicacionSubsiguiente   String?   @map("num_notificacion_adjudicacion_subsiguiente_au_au") @db.VarChar(100)
   fechaNotificacionAdjudicacionSubsiguiente DateTime? @map("fecha_notificacion_adjudicacion_subsiguiente_au_au")
+  acuseSubsiguienteDirectaId                String?   @map("id_acuse_subsiguiente_cd")
+  fechaEfectivaSubsiguienteDirecta           DateTime? @map("fecha_efectiva_subsiguiente_cd")
 
   // ── Paso 4B: aviso de fin de procedimiento ─────────────────────────
   numNotificacionFinProceso   String?   @map("num_notificacion_fin_proceso_au_au") @db.VarChar(100)

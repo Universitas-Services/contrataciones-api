@@ -76,6 +76,7 @@ export interface EntradaDocumentoCiclo {
   partidasLiberadas?: string | null;
   /** Autoridad o delegado. Lo que no aplica viene vacío. */
   firmas?: Record<string, string>;
+  montoIncluyeIva?: boolean;
 }
 
 export interface MiembroComision {
@@ -118,12 +119,17 @@ export function mapDatosCiclo({
   alcanceInfractor = null,
   partidasLiberadas = null,
   firmas = {},
+  montoIncluyeIva = false,
 }: EntradaDocumentoCiclo) {
   const esParcial = ciclo.caracterSnapshot === 'PARCIAL';
   const montoCrudo = esParcial ? ciclo.montoReadjudicadoParcialBs : ciclo.montoReadjudicadoBs;
   const monto = montoCrudo == null ? null : Number(montoCrudo);
   const porcentaje = expediente.fasePreparatoria?.porcentajeFielCumplimiento;
-  const fianza = montoFielCumplimiento(monto, porcentaje == null ? null : Number(porcentaje));
+  const fianza = montoFielCumplimiento(
+    monto,
+    porcentaje == null ? null : Number(porcentaje),
+    montoIncluyeIva,
+  );
   const secretaria = expediente.comision?.miembros.find(
     (m) => m.areaRepresentacion === 'SECRETARIO_A' && m.tipoMiembro === 'MIEMBRO_PRINCIPAL',
   );

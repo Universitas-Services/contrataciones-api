@@ -5,7 +5,7 @@ import {
   ForbiddenException,
   BadRequestException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { type ModalidadCatalogoContratacion, Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { CreateClausulaDto, UpdateClausulaDto, QueryClausulaDto } from './dto/clausula.dto';
 import type { UsuarioActual } from '../common/types/usuario-actual.type';
@@ -51,6 +51,7 @@ export class ClausulasEnteService {
     enteId: string;
     tituloClausulaBib: string;
     cuerpoClausulaBib: string;
+    modalidad: ModalidadCatalogoContratacion;
     fechaGuardadoClausulaBib: Date;
     updatedAt: Date;
   }) {
@@ -60,6 +61,7 @@ export class ClausulasEnteService {
       titulo: c.tituloClausulaBib,
       cuerpo: c.cuerpoClausulaBib,
       origen: 'biblioteca' as const,
+      modalidad: c.modalidad,
       fechaGuardado: c.fechaGuardadoClausulaBib,
       updatedAt: c.updatedAt,
     };
@@ -78,12 +80,13 @@ export class ClausulasEnteService {
   async findAll(enteId: string, query: QueryClausulaDto, user: UsuarioActual) {
     this.assertAccesoEnte(enteId, user);
 
-    const { page = 1, limit = 10, search } = query;
+    const { page = 1, limit = 10, search, modalidad } = query;
     const skip = (page - 1) * limit;
 
     const where: Prisma.ClausulaBibliotecaEnteWhereInput = {
       enteId,
       deletedAt: null,
+      ...(modalidad && { modalidad: { in: ['GENERAL', modalidad] } }),
       ...(search && {
         OR: [
           { tituloClausulaBib: { contains: search, mode: 'insensitive' } },
@@ -123,6 +126,7 @@ export class ClausulasEnteService {
         enteId,
         tituloClausulaBib: dto.titulo,
         cuerpoClausulaBib: pildorasAMarcas(dto.cuerpo),
+        modalidad: dto.modalidad,
         createdBy: user.id,
         updatedBy: user.id,
       },
@@ -141,6 +145,7 @@ export class ClausulasEnteService {
       data: {
         ...(dto.titulo !== undefined && { tituloClausulaBib: dto.titulo }),
         ...(dto.cuerpo !== undefined && { cuerpoClausulaBib: pildorasAMarcas(dto.cuerpo) }),
+        ...(dto.modalidad !== undefined && { modalidad: dto.modalidad }),
         updatedBy: user.id,
       },
     });

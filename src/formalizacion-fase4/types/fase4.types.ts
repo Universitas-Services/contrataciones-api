@@ -34,6 +34,9 @@ export interface OferenteFase4 {
   posicionPrelacion: string | null;
   puntuacionFinal: number | null;
   montoOfertaBs: number | null;
+  fechaNotificacion?: Date | null;
+  fechaVencimientoGarantias?: Date | null;
+  fechaVencimientoFirmaContrato?: Date | null;
   estatus: EstatusOferenteFase4;
   montoContratoBs: number | null;
   alcance: string | null;

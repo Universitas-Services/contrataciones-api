@@ -62,7 +62,10 @@ export class FasePreparatoriaService {
     enteId: string,
     rol: RolUsuario,
   ) {
-    await this.acceso.assertAcceso(expedienteId, enteId, rol);
+    const expediente = await this.acceso.assertAcceso(expedienteId, enteId, rol);
+    if (expediente?.modalidad?.modalidadSeleccion === 'ADJUDICACION_DIRECTA') {
+      throw new BadRequestException('Use el micromódulo de la Fase 1 de Contratación Directa');
+    }
 
     // Validaciones de negocio: Si pliego no es gratuito, deben venir banco, cuenta, titular
     if (dto.pliegoGratuito === false) {

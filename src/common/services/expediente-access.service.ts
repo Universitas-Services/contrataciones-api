@@ -14,7 +14,13 @@ export class ExpedienteAccessService {
   async assertAcceso(expedienteId: string, enteId: string, rol: RolUsuario) {
     const expediente = await this.prisma.expedienteContratacion.findFirst({
       where: { id: expedienteId, deletedAt: null },
-      select: { id: true, enteId: true, estatusProceso: true, modalidadId: true },
+      select: {
+        id: true,
+        enteId: true,
+        estatusProceso: true,
+        modalidadId: true,
+        modalidad: { select: { modalidadSeleccion: true } },
+      },
     });
 
     if (!expediente) {

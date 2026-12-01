@@ -264,7 +264,7 @@ export class Fase1Service {
     body: Record<string, any>,
     user: UsuarioActual,
   ) {
-    await this.acceso.assertAcceso(expedienteId, user.enteId, user.rol);
+    await this.exigirEdicionOriginal(expedienteId, user);
     const config = this.getConfig(modulo);
     await this.getOrCreateFase(expedienteId, user.id);
 
@@ -367,7 +367,7 @@ export class Fase1Service {
     body: Record<string, any> | undefined,
     user: UsuarioActual,
   ) {
-    await this.acceso.assertAcceso(expedienteId, user.enteId, user.rol);
+    await this.exigirEdicionOriginal(expedienteId, user);
     const config = this.getConfig(modulo);
     await this.getOrCreateFase(expedienteId, user.id);
 
@@ -444,7 +444,7 @@ export class Fase1Service {
    * solo: los documentos se marcan desactualizados cuando se guarda un cambio real.
    */
   async reabrir(expedienteId: string, modulo: string, user: UsuarioActual) {
-    await this.acceso.assertAcceso(expedienteId, user.enteId, user.rol);
+    await this.exigirEdicionOriginal(expedienteId, user);
     const config = this.getConfig(modulo);
     await this.getOrCreateFase(expedienteId, user.id);
 
@@ -588,6 +588,13 @@ export class Fase1Service {
     await this.acceso.assertAcceso(expedienteId, user.enteId, user.rol);
     await this.getOrCreateFase(expedienteId, user.id);
     return this.calcularProgreso(expedienteId);
+  }
+
+  private async exigirEdicionOriginal(expedienteId: string, user: UsuarioActual) {
+    const expediente = await this.acceso.assertAcceso(expedienteId, user.enteId, user.rol);
+    if (expediente?.modalidad?.modalidadSeleccion === 'ADJUDICACION_DIRECTA') {
+      throw new BadRequestException('Use el micromódulo de la Fase 1 de Contratación Directa');
+    }
   }
 }
 

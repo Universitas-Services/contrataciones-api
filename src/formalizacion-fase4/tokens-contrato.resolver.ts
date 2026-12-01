@@ -29,6 +29,7 @@ export interface DatosToken {
   };
   /** Monto definitivo del contrato (ver `montoContrato` del servicio). */
   montoContratoBs: number | null;
+  montoContratoIncluyeIva?: boolean;
   partidasPresupuestarias: string | null;
   plazoEjecucionDias: number | null;
   /** Datos de la Fase 1 que alimentan las cláusulas de garantías y del CRS. */
@@ -111,14 +112,17 @@ export function resolverTokensFase1(exp: ExpedienteTokensFase1): Record<string, 
  * Fianza de fiel cumplimiento. Es la única fórmula: la usan el Informe, el Acta y las
  * notificaciones de Fase 3, y los documentos de Fase 4.
  *
- *   (monto × 0,16 + monto) × (porcentaje / 100)
+ * El flujo histórico incrementa la base por IVA. En Directa el monto
+ * adjudicado ya incluye IVA, así que se aplica el porcentaje al monto recibido.
  */
 export function montoFielCumplimiento(
   montoContratoBs: number | null,
   porcentaje: number | null,
+  montoIncluyeIva = false,
 ): number | null {
   if (montoContratoBs == null || porcentaje == null) return null;
-  return (montoContratoBs * 0.16 + montoContratoBs) * (porcentaje / 100);
+  const base = montoIncluyeIva ? montoContratoBs : montoContratoBs * 0.16 + montoContratoBs;
+  return base * (porcentaje / 100);
 }
 
 /**
@@ -158,7 +162,11 @@ export function fechaLarga(fecha: Date): string {
 
 export function resolverTokens(datos: DatosToken): Record<string, string | null> {
   const monto = datos.montoContratoBs;
-  const fianza = montoFielCumplimiento(monto, datos.fase1?.porcentajeFielCumplimiento ?? null);
+  const fianza = montoFielCumplimiento(
+    monto,
+    datos.fase1?.porcentajeFielCumplimiento ?? null,
+    datos.montoContratoIncluyeIva,
+  );
   const montoCrs =
     monto != null && datos.fase1?.porcentajeResponsabilidadSocial != null
       ? monto * (datos.fase1.porcentajeResponsabilidadSocial / 100)

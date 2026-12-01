@@ -28,6 +28,7 @@ import {
 import { DocumentosEjemploService } from './documentos-ejemplo.service';
 import {
   CreateDocumentoEjemploDto,
+  ModalidadDocumentoEjemploDto,
   UpdateDocumentoEjemploDto,
   QueryDocumentoEjemploDto,
 } from './dto/documento-ejemplo.dto';
@@ -74,8 +75,8 @@ export class DocumentosEjemploController {
   })
   @ApiResponse({ status: 200, description: 'Documento encontrado' })
   @ApiResponse({ status: 404, description: 'No existe un documento con ese código' })
-  findOne(@Param('codigo') codigo: string) {
-    return this.service.findOne(codigo);
+  findOne(@Param('codigo') codigo: string, @Query() query: ModalidadDocumentoEjemploDto) {
+    return this.service.findOne(codigo, query.modalidad);
   }
 
   @Post()
@@ -97,6 +98,7 @@ export class DocumentosEjemploController {
         codigo: { type: 'string', example: 'documento-01' },
         descripcion: { type: 'string' },
         orden: { type: 'integer', example: 1 },
+        modalidad: { type: 'string', enum: ['GENERAL', 'CONCURSO_ABIERTO', 'CONTRATACION_DIRECTA'] },
         file: { type: 'string', format: 'binary' },
       },
     },

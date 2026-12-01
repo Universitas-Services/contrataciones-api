@@ -40,9 +40,10 @@ export class TokensService {
   constructor(private readonly prisma: PrismaService) {}
 
   /** Catálogo completo, para que el frontend arme su selector. */
-  listarCatalogo() {
+  listarCatalogo(directa = false) {
+    const catalogo = TOKENS_CONTRATO.filter((token) => directa || !token.soloDirecta);
     return {
-      data: TOKENS_CONTRATO.map((t) => ({
+      data: catalogo.map((t) => ({
         /** Lo que viaja en `data-token-id`: la llave estable del dato. */
         id: t.id,
         etiqueta: t.etiqueta,
@@ -55,7 +56,7 @@ export class TokensService {
         /** Bloque de garantías: en los documentos vale un párrafo entero. */
         bloque: t.bloque === true,
       })),
-      meta: { total: TOKENS_CONTRATO.length },
+      meta: { total: catalogo.length },
     };
   }
 

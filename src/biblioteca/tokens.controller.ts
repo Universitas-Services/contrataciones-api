@@ -54,8 +54,8 @@ export class TokensController {
       '`disponibleDesde` para saber si el dato ya existe en la Fase 1 o sólo tras adjudicar.',
   })
   @ApiResponse({ status: 200, description: 'Catálogo obtenido exitosamente' })
-  listar() {
-    return this.tokensService.listarCatalogo();
+  listar(@Query('modalidad') modalidad?: string) {
+    return this.tokensService.listarCatalogo(modalidad === 'CONTRATACION_DIRECTA');
   }
 
   @Post('validar')

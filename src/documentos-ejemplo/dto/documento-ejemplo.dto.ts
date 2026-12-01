@@ -1,5 +1,6 @@
 import {
   IsBoolean,
+  IsEnum,
   IsInt,
   IsNotEmpty,
   IsNumber,
@@ -11,6 +12,7 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ModalidadCatalogoContratacion } from '@prisma/client';
 
 /**
  * Alta de un documento de ejemplo. Viaja como multipart junto con la imagen,
@@ -47,6 +49,11 @@ export class CreateDocumentoEjemploDto {
   @IsInt()
   @Type(() => Number)
   orden?: number;
+
+  @ApiPropertyOptional({ enum: ModalidadCatalogoContratacion, default: 'GENERAL' })
+  @IsOptional()
+  @IsEnum(ModalidadCatalogoContratacion)
+  modalidad?: ModalidadCatalogoContratacion;
 }
 
 /** Actualización de los datos. Para cambiar la imagen se usa el endpoint de imagen. */
@@ -82,9 +89,21 @@ export class UpdateDocumentoEjemploDto {
   @IsBoolean()
   @Type(() => Boolean)
   activo?: boolean;
+
+  @ApiPropertyOptional({ enum: ModalidadCatalogoContratacion })
+  @IsOptional()
+  @IsEnum(ModalidadCatalogoContratacion)
+  modalidad?: ModalidadCatalogoContratacion;
 }
 
-export class QueryDocumentoEjemploDto {
+export class ModalidadDocumentoEjemploDto {
+  @ApiPropertyOptional({ enum: ModalidadCatalogoContratacion })
+  @IsOptional()
+  @IsEnum(ModalidadCatalogoContratacion)
+  modalidad?: ModalidadCatalogoContratacion;
+}
+
+export class QueryDocumentoEjemploDto extends ModalidadDocumentoEjemploDto {
   @ApiPropertyOptional({ description: 'Página actual', default: 1 })
   @IsOptional()
   @Type(() => Number)

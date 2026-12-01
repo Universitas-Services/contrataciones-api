@@ -18,10 +18,14 @@ export class OfertaPresentadaService {
     // 1. Verificar el expediente
     const expediente = await this.prisma.expedienteContratacion.findFirst({
       where: { id: dto.expedienteId, enteId, deletedAt: null },
+      include: { modalidad: { select: { modalidadSeleccion: true } } },
     });
 
     if (!expediente) {
       throw new NotFoundException('Expediente no encontrado o no pertenece a este ente');
+    }
+    if (expediente.modalidad?.modalidadSeleccion === 'ADJUDICACION_DIRECTA') {
+      throw new ConflictException('Registre la recepción en la Fase 2 de Contratación Directa');
     }
 
     // 1.5. Verificar que no exista otra oferta con el mismo RIF para este expediente
@@ -138,6 +142,7 @@ export class OfertaPresentadaService {
    */
   async update(id: string, dto: UpdateOfertaPresentadaDto, userId: string, enteId: string) {
     const ofertaActual = await this.findOne(id, enteId);
+    await this.assertFlujoOriginal(ofertaActual.expedienteId);
 
     const updateData: any = {
       updatedBy: userId,
@@ -233,6 +238,7 @@ export class OfertaPresentadaService {
    */
   async remove(id: string, userId: string, enteId: string) {
     const oferta = await this.findOne(id, enteId);
+    await this.assertFlujoOriginal(oferta.expedienteId);
 
     await this.prisma.ofertaPresentada.update({
       where: { id: oferta.id },
@@ -243,5 +249,14 @@ export class OfertaPresentadaService {
     });
 
     return { message: 'Oferta eliminada exitosamente' };
+  }
+
+  private async assertFlujoOriginal(expedienteId: string) {
+    const directa = await this.prisma.expedienteContratacion.findFirst({
+      where: { id: expedienteId, modalidad: { modalidadSeleccion: 'ADJUDICACION_DIRECTA' } },
+      select: { id: true },
+    });
+    if (directa)
+      throw new ConflictException('Modifique la recepción en la Fase 2 de Contratación Directa');
   }
 }

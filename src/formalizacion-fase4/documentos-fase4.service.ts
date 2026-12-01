@@ -6,6 +6,7 @@ import { alcanceDe, partidasDeOferente } from './alcance-oferente.util';
 import { mapDatosCiclo, mapDatosContrato } from './documentos-fase4.mapper';
 import type { CondicionesBloques } from './bloques-contrato';
 import type { ClausulaContrato } from './types/fase4.types';
+import { crearCicloDirectaDocx, crearContratoDirectaDocx } from './documentos-directa';
 
 /** Plantilla de cada documento del ciclo de decaimiento. */
 const PLANTILLAS_CICLO = {
@@ -95,6 +96,8 @@ export class DocumentosFase4Service {
       select: {
         codigoNomenclatura: true,
         descripcionObjeto: true,
+        modalidad: { select: { modalidadSeleccion: true } },
+        selladoFase4At: true,
         ente: { select: { nombre: true, rif: true, ciudad: true } },
         fasePreparatoria: {
           select: {
@@ -139,38 +142,50 @@ export class DocumentosFase4Service {
     });
     const codigos = (expediente?.partidasPresupuestarias ?? []).map((p) => p.codigoPartida);
     const partidasDelExpediente = [...new Set(codigos)].join(', ') || null;
+    const esDirecta = expediente?.modalidad?.modalidadSeleccion === 'ADJUDICACION_DIRECTA';
 
     for (const documento of pendientes) {
       const plantilla = PLANTILLAS_CICLO[documento.tipoDocumento as keyof typeof PLANTILLAS_CICLO];
 
-      if (!expediente || !documento.decaimiento || !this.generador.plantillaExiste(plantilla)) {
+      if (
+        !expediente ||
+        !documento.decaimiento ||
+        (!esDirecta && !this.generador.plantillaExiste(plantilla))
+      ) {
         resultado.pendientes += 1;
         continue;
       }
 
       try {
-        const { fileUrl } = await this.generador.renderizarYSubir(
-          expedienteId,
-          documento.tipoDocumento,
-          plantilla,
-          mapDatosCiclo({
-            expediente,
-            ciclo: documento.decaimiento,
-            destinatario: documento.evaluacion,
-            alcanceInfractor: alcanceDe(
+        const entrada: Parameters<typeof mapDatosCiclo>[0] = {
+          expediente,
+          ciclo: documento.decaimiento,
+          destinatario: documento.evaluacion,
+          alcanceInfractor: alcanceDe(
+            documento.decaimiento.infractorEvaluacionId,
+            documento.decaimiento.infractor.dictamenAdjudicacion,
+            ciclosCerrados,
+          ),
+          partidasLiberadas:
+            partidasDeOferente(
               documento.decaimiento.infractorEvaluacionId,
               documento.decaimiento.infractor.dictamenAdjudicacion,
               ciclosCerrados,
-            ),
-            partidasLiberadas:
-              partidasDeOferente(
-                documento.decaimiento.infractorEvaluacionId,
-                documento.decaimiento.infractor.dictamenAdjudicacion,
-                ciclosCerrados,
-              ) ?? partidasDelExpediente,
-            firmas,
-          }),
-        );
+            ) ?? partidasDelExpediente,
+          firmas,
+        };
+        const { fileUrl } = esDirecta
+          ? await this.generador.guardarBufferDocx(
+              expedienteId,
+              documento.tipoDocumento,
+              crearCicloDirectaDocx(documento.tipoDocumento, entrada, !!expediente.selladoFase4At),
+            )
+          : await this.generador.renderizarYSubir(
+              expedienteId,
+              documento.tipoDocumento,
+              plantilla,
+              mapDatosCiclo(entrada),
+            );
         await this.prisma.documentoGenerado.update({
           where: { id: documento.id },
           data: { urlArchivo: fileUrl },
@@ -191,7 +206,8 @@ export class DocumentosFase4Service {
    * pendiente.
    */
   async emitirContrato(contrato: ContratoPorEmitir): Promise<string | null> {
-    if (!this.generador.plantillaExiste(PLANTILLA_CONTRATO)) return null;
+    const esDirecta = !!contrato.tokens.num_contrato_cd;
+    if (!esDirecta && !this.generador.plantillaExiste(PLANTILLA_CONTRATO)) return null;
 
     try {
       const expediente = await this.prisma.expedienteContratacion.findUnique({
@@ -200,16 +216,19 @@ export class DocumentosFase4Service {
       });
       const firmas = await this.generador.getFirmasExpediente(expediente);
 
-      const { fileUrl } = await this.generador.renderizarYSubir(
-        contrato.expedienteId,
-        'CONTRATO',
-        PLANTILLA_CONTRATO,
-        mapDatosContrato(contrato.tokens, contrato.clauses, {
-          bloques: contrato.bloques,
-          firmas,
-          fechaFirma: contrato.fechaFirma,
-        }),
-      );
+      const datos = { bloques: contrato.bloques, firmas, fechaFirma: contrato.fechaFirma };
+      const { fileUrl } = esDirecta
+        ? await this.generador.guardarBufferDocx(
+            contrato.expedienteId,
+            'CONTRATO',
+            crearContratoDirectaDocx(contrato.tokens, contrato.clauses, datos),
+          )
+        : await this.generador.renderizarYSubir(
+            contrato.expedienteId,
+            'CONTRATO',
+            PLANTILLA_CONTRATO,
+            mapDatosContrato(contrato.tokens, contrato.clauses, datos),
+          );
 
       return await this.prisma.$transaction(async (tx) => {
         const anterior = contrato.documentoAnteriorId

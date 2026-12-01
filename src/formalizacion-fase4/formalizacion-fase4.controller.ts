@@ -9,11 +9,21 @@ import {
   Body,
   Query,
   Res,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { AuthGuard } from '@nestjs/passport';
-import { ApiTags, ApiBearerAuth, ApiOperation, ApiParam, ApiQuery } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import {
+  ApiTags,
+  ApiBearerAuth,
+  ApiConsumes,
+  ApiOperation,
+  ApiParam,
+  ApiQuery,
+} from '@nestjs/swagger';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -23,6 +33,7 @@ import { DecaimientoService } from './decaimiento.service';
 import { DocumentosFase4Service } from './documentos-fase4.service';
 import { enviarDocumentoDocx } from '../generador-documentos/descarga.util';
 import { GuardarContratoDto } from './dto/contrato.dto';
+import { AcuseFase3DirectaDto } from '../contratacion-directa/fase3.dto';
 import {
   CertificadoIncumplimientoDto,
   CierreDesiertoDto,
@@ -179,6 +190,19 @@ export class FormalizacionFase4Controller {
     @CurrentUser() user: UsuarioActual,
   ) {
     return this.decaimiento.notificarSubsiguiente(expedienteId, dto, user);
+  }
+
+  @Post('decaimientos/activo/notificacion-subsiguiente/acuse')
+  @Roles('ADMIN_ENTE', 'EJECUTOR')
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(FileInterceptor('archivo', { limits: { fileSize: 5 * 1024 * 1024 } }))
+  registrarAcuseSubsiguiente(
+    @Param('expedienteId') expedienteId: string,
+    @Body() dto: AcuseFase3DirectaDto,
+    @UploadedFile() archivo: Express.Multer.File | undefined,
+    @CurrentUser() user: UsuarioActual,
+  ) {
+    return this.decaimiento.registrarAcuseSubsiguiente(expedienteId, dto.fecha, archivo, user);
   }
 
   @Post('decaimientos/activo/cerrar')

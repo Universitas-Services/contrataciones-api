@@ -17,6 +17,7 @@ export const CAUSALES_DECAIMIENTO = [
   'NO FIRMÓ CONTRATO',
   'RECHAZO EXPRESO',
   'INFORMACIÓN FALSA',
+  'RNC NO HABILITADO',
 ] as const;
 
 /** Modalidades degradadas del Art. 114 LCP. */

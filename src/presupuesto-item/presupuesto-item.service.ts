@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { ExpedienteAccessService } from '../common/services/expediente-access.service';
@@ -47,7 +47,7 @@ export class PresupuestoItemService {
   }
 
   async create(expedienteId: string, dto: CreatePresupuestoItemDto, user: UsuarioActual) {
-    await this.acceso.assertAcceso(expedienteId, user.enteId, user.rol);
+    await this.exigirEdicionOriginal(expedienteId, user);
 
     // Calculo automático del total del item
     const totalItem = dto.cantidadRequerida * dto.precioUnitarioEstimado;
@@ -171,7 +171,7 @@ export class PresupuestoItemService {
     });
     if (!existing) throw new NotFoundException('Item de presupuesto no encontrado');
 
-    await this.acceso.assertAcceso(existing.expedienteId, user.enteId, user.rol);
+    await this.exigirEdicionOriginal(existing.expedienteId, user);
 
     const newCantidad = dto.cantidadRequerida ?? Number(existing.cantidadRequerida);
     const newPrecio = dto.precioUnitarioEstimado ?? Number(existing.precioUnitarioEstimado);
@@ -199,7 +199,7 @@ export class PresupuestoItemService {
     });
     if (!existing) throw new NotFoundException('Item de presupuesto no encontrado');
 
-    await this.acceso.assertAcceso(existing.expedienteId, user.enteId, user.rol);
+    await this.exigirEdicionOriginal(existing.expedienteId, user);
 
     const result = await this.prisma.presupuestoItem.update({
       where: { id },
@@ -208,5 +208,12 @@ export class PresupuestoItemService {
 
     await this.despuesDeMutar(existing.expedienteId);
     return result;
+  }
+
+  private async exigirEdicionOriginal(expedienteId: string, user: UsuarioActual) {
+    const expediente = await this.acceso.assertAcceso(expedienteId, user.enteId, user.rol);
+    if (expediente?.modalidad?.modalidadSeleccion === 'ADJUDICACION_DIRECTA') {
+      throw new ConflictException('Use el presupuesto de la Fase 1 de Contratación Directa');
+    }
   }
 }
