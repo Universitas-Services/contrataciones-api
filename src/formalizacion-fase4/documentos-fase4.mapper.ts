@@ -313,7 +313,8 @@ export function mapDatosContrato(
 
     clausulas_custom_au_au: ordenarClausulas(clausulas).map((clausula, indice) => ({
       num_clausula_custom_au_au: ordinalClausula(indice + 1),
-      titulo_clausula_custom_au_au: clausula.titulo ?? '',
+      // En mayúscula como en el pliego (QA: la cláusula agregada salía en minúscula).
+      titulo_clausula_custom_au_au: (clausula.titulo ?? '').toLocaleUpperCase('es'),
       cuerpo_clausula_custom_au_au: aTextoPlano(
         renderizarPildoras(expandirBloques(clausula.cuerpoHtml ?? '', bloques), tokens, 'VALOR'),
       ),
