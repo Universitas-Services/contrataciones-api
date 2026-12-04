@@ -129,38 +129,51 @@ interface Numerales {
   consultoria: number;
 }
 
-function calcularNumerales(
-  caracter: 'TOTAL' | 'PARCIAL',
-  haySegunda: boolean,
-  adjudicados: number,
-): Numerales {
+/**
+ * Numera solo las secciones que se imprimen, para que la recomendación vaya seguida
+ * (QA: pasaba de QUINTO a SÉPTIMO porque el desierto reservaba su número aunque no
+ * saliera). Una sección ausente queda en 0 y no se imprime.
+ *
+ * TOTAL abre con la adjudicación y la advertencia (PRIMERO y SEGUNDO), más la
+ * prelación y la potestad si hay reserva. PARCIAL abre con un numeral por adjudicado,
+ * la advertencia y, si hay reserva, la prelación y la potestad.
+ */
+export function calcularNumerales(opciones: {
+  caracter: 'TOTAL' | 'PARCIAL';
+  hayReserva: boolean;
+  adjudicados: number;
+  hayDesierto: boolean;
+  hayGarantiaLaboral: boolean;
+}): Numerales {
+  const { caracter, hayReserva, adjudicados, hayDesierto, hayGarantiaLaboral } = opciones;
+  const n: Partial<Numerales> = {};
+  let siguiente: number;
+
   if (caracter === 'TOTAL') {
-    const [desierto, crs, cumplimiento, laboral, notificar, consultoria] = haySegunda
-      ? [5, 6, 7, 8, 9, 10]
-      : [3, 4, 5, 6, 8, 9];
-    return { desierto, crs, cumplimiento, laboral, notificar, consultoria };
+    siguiente = hayReserva ? 5 : 3;
+  } else {
+    n.advertencia = adjudicados + 1;
+    siguiente = n.advertencia + 1;
+    if (hayReserva) {
+      n.prelacion = siguiente++;
+      n.potestad = siguiente++;
+    }
   }
-  const advertencia = adjudicados + 1;
-  const prelacion = advertencia + 1;
-  const potestad = prelacion + 1;
-  const desierto = (haySegunda ? potestad : advertencia) + 1;
-  const crs = desierto + 1;
-  const cumplimiento = crs + 1;
-  const laboral = cumplimiento + 1;
-  const notificar = laboral + 1;
-  const consultoria = notificar + 1;
+
+  const tomar = (presente: boolean) => (presente ? siguiente++ : 0);
   return {
-    advertencia,
-    prelacion,
-    potestad,
-    desierto,
-    crs,
-    cumplimiento,
-    laboral,
-    notificar,
-    consultoria,
+    ...n,
+    desierto: tomar(hayDesierto),
+    crs: tomar(true),
+    cumplimiento: tomar(true),
+    laboral: tomar(hayGarantiaLaboral),
+    notificar: tomar(true),
+    consultoria: tomar(true),
   };
 }
+
+/** Ordinal de una sección presente; las ausentes no se imprimen. */
+const ordinalDe = (n: number | undefined) => (n ? ordinal(n) : '___');
 
 export function mapInformeAdjudicacion(input: {
   caracter: 'TOTAL' | 'PARCIAL';
@@ -197,8 +210,25 @@ export function mapInformeAdjudicacion(input: {
   });
 
   const primera = ordenados.find((e) => esPosicion(e.posicionPrelacion, 'Primera Opción'));
-  const segunda = ordenados.find((e) => esPosicion(e.posicionPrelacion, 'Segunda Opción'));
-  const tercera = ordenados.find((e) => esPosicion(e.posicionPrelacion, 'Tercera Opción'));
+
+  // La reserva son las ofertas válidas que no se adjudicaron. En TOTAL se toma por la
+  // etiqueta de prelación; en PARCIAL varios oferentes pueden quedar adjudicados, así
+  // que se excluyen y la reserva son los siguientes en el orden (QA: con dos empresas
+  // adjudicadas, la segunda salía también como "Segunda Opción").
+  const idsAdjudicadosParcial = new Set(
+    esTotal
+      ? []
+      : dictamenes
+          .filter((d) => d.tipoDictamen === 'PARCIAL' && d.oferenteAdjudicadoProcedimiento === true)
+          .map((d) => d.evaluacionId),
+  );
+  const reservaParcial = ordenados.filter((e) => !idsAdjudicadosParcial.has(e.id));
+  const segunda = esTotal
+    ? ordenados.find((e) => esPosicion(e.posicionPrelacion, 'Segunda Opción'))
+    : reservaParcial[0];
+  const tercera = esTotal
+    ? ordenados.find((e) => esPosicion(e.posicionPrelacion, 'Tercera Opción'))
+    : reservaParcial[1];
 
   // Objeto de sección: cambia el contexto para que "{nombre_proveedor_evaluado_au_au}"
   // del texto TOTAL apunte a la segunda/tercera opción sin tocar la plantilla.
@@ -261,7 +291,14 @@ export function mapInformeAdjudicacion(input: {
           };
         });
 
-  const n = calcularNumerales(caracter, !!segunda, adjudicadosParcial.length);
+  const hayDesiertoParcial = informe.existeItemsSinOfertas === true;
+  const n = calcularNumerales({
+    caracter,
+    hayReserva: !!segunda,
+    adjudicados: adjudicadosParcial.length,
+    hayDesierto: hayDesiertoParcial,
+    hayGarantiaLaboral: fase.requiereGarantiaLaboral === true,
+  });
   const montoTotal = num(dictamenTotal?.montoAdjudicadoTotal);
 
   // ── Informe (formulario de Fase 3) ────────────────────────────────────
@@ -271,7 +308,6 @@ export function mapInformeAdjudicacion(input: {
   const formalidades = informe.observacionFormalidades
     ? `Se observó: ${informe.omisionFormalidades || '___'}, y se decidió ${informe.subsanacionActo || '___'} mediante ${informe.datosActoSubsanacion || '___'} para garantizar la legalidad del proceso.`
     : 'No se observaron omisiones de formalidades durante el procedimiento.';
-  const hayDesiertoParcial = informe.existeItemsSinOfertas === true;
 
   return {
     // Recaudos con sustituto
@@ -308,17 +344,17 @@ export function mapInformeAdjudicacion(input: {
     // 10. Recomendación PARCIAL
     recomendacion_adjudicacion_parcial_au_au: !esTotal,
     recomendacion_parcial_au_au: adjudicadosParcial,
-    numeral_advertencia_parcial_au_au: n.advertencia ? ordinal(n.advertencia) : '___',
-    numeral_prelacion_parcial_au_au: n.prelacion ? ordinal(n.prelacion) : '___',
-    numeral_potestad_parcial_au_au: n.potestad ? ordinal(n.potestad) : '___',
+    numeral_advertencia_parcial_au_au: ordinalDe(n.advertencia),
+    numeral_prelacion_parcial_au_au: ordinalDe(n.prelacion),
+    numeral_potestad_parcial_au_au: ordinalDe(n.potestad),
 
     // Numerales comunes
-    numeral_desierto_au_au: ordinal(n.desierto),
-    numeral_crs_au_au: ordinal(n.crs),
-    numeral_garantias_cumplimiento_au_au: ordinal(n.cumplimiento),
-    numeral_garantias_laboral_au_au: ordinal(n.laboral),
-    numeral_notificar_au_au: ordinal(n.notificar),
-    numeral_consultoria_au_au: ordinal(n.consultoria),
+    numeral_desierto_au_au: ordinalDe(n.desierto),
+    numeral_crs_au_au: ordinalDe(n.crs),
+    numeral_garantias_cumplimiento_au_au: ordinalDe(n.cumplimiento),
+    numeral_garantias_laboral_au_au: ordinalDe(n.laboral),
+    numeral_notificar_au_au: ordinalDe(n.notificar),
+    numeral_consultoria_au_au: ordinalDe(n.consultoria),
 
     // Garantías
     garantia_cumplimiento_total_au_au: esTotal,

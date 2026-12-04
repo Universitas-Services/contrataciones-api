@@ -202,3 +202,16 @@ describe('contrato con la plantilla real y las cláusulas de la semilla', () => 
     expect(texto).toContain(LINEA_VACIA);
   });
 });
+
+describe('título de las cláusulas agregadas', () => {
+  it('sale en mayúscula, como en el pliego', () => {
+    const datos = mapDatosContrato(
+      TOKENS,
+      [{ order: 1, titulo: 'contrato bajo disponibilidad', cuerpoHtml: '<p>Texto.</p>' }],
+      DOCUMENTO,
+    );
+    expect(datos.clausulas_custom_au_au[0].titulo_clausula_custom_au_au).toBe(
+      'CONTRATO BAJO DISPONIBILIDAD',
+    );
+  });
+});
