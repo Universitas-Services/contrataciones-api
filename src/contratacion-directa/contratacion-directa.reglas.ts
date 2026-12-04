@@ -31,7 +31,9 @@ export type DictamenDirecta = DatosDirecta & {
 export type EvaluacionDirecta = Partial<Record<EtapaDirecta, DictamenDirecta>>;
 export const DOCUMENTOS_FASE1 = [
   'ACTIVIDADES_PREVIAS',
+  'PUNTO_CUENTA',
   'REMISION_COMISION',
+  'OPINION_COMISION',
   'CONDICIONES',
   'ACTA_INICIO',
   'INVITACION',
@@ -126,7 +128,7 @@ export function hora(datos: DatosDirecta, clave: string) {
 
 export function indicador(datos: DatosDirecta, clave: string) {
   if (typeof datos[clave] !== 'boolean') throw new BadRequestException(`${clave} debe ser Sí o No`);
-  return datos[clave] as boolean;
+  return datos[clave];
 }
 
 export function opcion<T extends string>(

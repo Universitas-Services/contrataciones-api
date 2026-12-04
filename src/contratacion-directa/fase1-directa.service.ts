@@ -33,53 +33,46 @@ import {
   type ModuloDirecta,
   type ModulosDirecta,
 } from './contratacion-directa.reglas';
+import { documentoDirectaSelect, guardarDocumentoDirecta } from './contratacion-directa.documento';
+import { renderizarPlantillaDirecta } from './documentos/plantilla-directa';
 import {
-  crearDocxDirecta,
-  crearPdfDirecta,
-  documentoDirectaSelect,
-  guardarDocumentoDirecta,
-  type SeccionDirecta,
-} from './contratacion-directa.documento';
+  datosActaInicio,
+  datosActividadesPrevias,
+  datosCondiciones,
+  datosInvitacion,
+  datosOpinionComision,
+  datosPuntoCuenta,
+  datosRemisionComision,
+  type ContextoFase1,
+} from './documentos/fase1-documentos.mapper';
 
-const NOMBRES_DOCUMENTO: Record<DocumentoFase1Directa, string> = {
-  ACTIVIDADES_PREVIAS: 'Requerimiento técnico y justificación de la Contratación Directa',
-  REMISION_COMISION: 'Oficio de remisión a la Comisión de Contrataciones',
-  CONDICIONES: 'Condiciones de la Contratación Directa',
-  ACTA_INICIO: 'Acta de inicio de la Contratación Directa',
-  INVITACION: 'Invitación y solicitud de oferta',
+/** Plantilla de documentación de cada documento de la Fase 1. */
+const PLANTILLAS: Record<DocumentoFase1Directa, string> = {
+  ACTIVIDADES_PREVIAS: 'cd-actividades-previas.docx',
+  PUNTO_CUENTA: 'cd-punto-cuenta.docx',
+  REMISION_COMISION: 'cd-remision-comision.docx',
+  OPINION_COMISION: 'cd-opinion-comision.docx',
+  CONDICIONES: 'cd-condiciones.docx',
+  ACTA_INICIO: 'cd-acta-inicio.docx',
+  INVITACION: 'cd-invitacion.docx',
 };
+
+/**
+ * Documentos que leen proveedores invitados o presupuesto: un cambio en ellos los
+ * deja desactualizados. El Requerimiento y el Punto de Cuenta los listan; la
+ * Opinión de la Comisión lleva el monto.
+ */
+const LEEN_INVITADOS_Y_PRESUPUESTO: DocumentoFase1Directa[] = [
+  'ACTIVIDADES_PREVIAS',
+  'PUNTO_CUENTA',
+  'OPINION_COMISION',
+  'CONDICIONES',
+  'ACTA_INICIO',
+  'INVITACION',
+];
 
 type EstadoDirecta = Awaited<ReturnType<Fase1DirectaService['leerEstado']>>;
 type Invitado = EstadoDirecta['invitados'][number];
-
-function resumenValor(valor: unknown): string {
-  if (typeof valor === 'boolean') return valor ? 'Sí' : 'No';
-  if (typeof valor === 'number') return String(valor);
-  if (typeof valor === 'string') return valor.replace(/<[^>]*>/g, '').trim();
-  if (Array.isArray(valor)) return valor.map(resumenValor).filter(Boolean).join('; ');
-  return Object.entries(objeto(valor))
-    .filter(
-      ([clave]) =>
-        !['id', 'archivoId', 'soporteId', 'instanceId', 'activo', 'order', 'kind'].includes(clave),
-    )
-    .map(([, dato]) => resumenValor(dato))
-    .filter(Boolean)
-    .join(' · ');
-}
-
-function rotulo(campo: string) {
-  const nombre = campo.replace(/([a-záéíóú])([A-Z])/g, '$1 $2').toLocaleLowerCase('es');
-  return nombre.charAt(0).toLocaleUpperCase('es') + nombre.slice(1);
-}
-
-function datosEnDocumento(titulo: string, datos: DatosDirecta) {
-  const lineas = Object.entries(datos).flatMap(([clave, valor]) => {
-    if (/Id$/.test(clave)) return [];
-    const detalle = resumenValor(valor);
-    return detalle ? [`${rotulo(clave)}: ${detalle}`] : [];
-  });
-  return { titulo, lineas };
-}
 
 @Injectable()
 export class Fase1DirectaService {
@@ -171,7 +164,13 @@ export class Fase1DirectaService {
       },
       puede: {
         actividades: editable && modulos['actividades-previas']?.estado === 'COMPLETADO',
+        puntoCuenta: editable && modulos['actividades-previas']?.estado === 'COMPLETADO',
         remision,
+        opinion:
+          editable &&
+          comision &&
+          modulos['intervencion-comision']?.estado === 'COMPLETADO' &&
+          vigente('REMISION_COMISION'),
         condiciones:
           editable &&
           todosCompletos &&
@@ -258,7 +257,13 @@ export class Fase1DirectaService {
       });
       const invalidados: DocumentoFase1Directa[] = ['CONDICIONES', 'ACTA_INICIO', 'INVITACION'];
       if (modulo === 'actividades-previas')
-        invalidados.push('ACTIVIDADES_PREVIAS', 'REMISION_COMISION');
+        invalidados.push(
+          'ACTIVIDADES_PREVIAS',
+          'PUNTO_CUENTA',
+          'REMISION_COMISION',
+          'OPINION_COMISION',
+        );
+      if (modulo === 'intervencion-comision') invalidados.push('OPINION_COMISION');
       if (
         modulo === 'intervencion-comision' &&
         ['numeroRemision', 'fechaRemision', 'anexos'].some((clave) =>
@@ -329,7 +334,7 @@ export class Fase1DirectaService {
       } else {
         await db.contratacionDirectaInvitado.create({ data: { ...data, expedienteId } });
       }
-      await this.invalidar(db, expedienteId, ['CONDICIONES', 'ACTA_INICIO', 'INVITACION']);
+      await this.invalidar(db, expedienteId, LEEN_INVITADOS_Y_PRESUPUESTO);
       return this.leerEstado(db, expediente);
     });
   }
@@ -342,7 +347,7 @@ export class Fase1DirectaService {
         where: { id },
         data: { deletedAt: new Date(), updatedBy: user.id },
       });
-      await this.invalidar(db, expedienteId, ['CONDICIONES', 'ACTA_INICIO', 'INVITACION']);
+      await this.invalidar(db, expedienteId, LEEN_INVITADOS_Y_PRESUPUESTO);
       return this.leerEstado(db, expediente);
     });
   }
@@ -402,7 +407,7 @@ export class Fase1DirectaService {
         where: { id: expedienteId },
         data: { totalPresupuesto: total, updatedBy: user.id },
       });
-      await this.invalidar(db, expedienteId, ['CONDICIONES', 'ACTA_INICIO', 'INVITACION']);
+      await this.invalidar(db, expedienteId, LEEN_INVITADOS_Y_PRESUPUESTO);
       return this.leerEstado(db, expediente);
     });
   }
@@ -418,7 +423,9 @@ export class Fase1DirectaService {
       const estado = await this.leerEstado(db, expediente);
       const permitido = {
         ACTIVIDADES_PREVIAS: estado.puede.actividades,
+        PUNTO_CUENTA: estado.puede.puntoCuenta,
         REMISION_COMISION: estado.puede.remision,
+        OPINION_COMISION: estado.puede.opinion,
         CONDICIONES: estado.puede.condiciones,
         ACTA_INICIO: estado.puede.acta,
         INVITACION: estado.puede.invitaciones,
@@ -428,56 +435,46 @@ export class Fase1DirectaService {
       const invitado =
         tipo === 'INVITACION' ? estado.invitados.find((i) => i.id === invitadoId) : undefined;
       if (tipo === 'INVITACION' && !invitado) throw new NotFoundException('Invitado no encontrado');
-      const { titulo, secciones } = await this.armarDocumento(
-        db,
-        expediente,
-        estado,
-        tipo,
-        invitado,
-      );
-      const contenido = invitado
-        ? await crearPdfDirecta([{ titulo, secciones }])
-        : crearDocxDirecta(titulo, secciones);
+      const contenido = await this.armarDocumento(db, expediente, estado, tipo, invitado);
       await guardarDocumentoDirecta(db, {
         expedienteId,
         tipo,
         invitadoId: invitado?.id,
         contenido,
         createdBy: user.id,
-        nombre: `${tipo.toLowerCase()}-${expediente.codigoNomenclatura}${invitado ? `-${invitado.rif}.pdf` : '.docx'}`,
-        mimeType: invitado ? 'application/pdf' : undefined,
+        nombre: `${tipo.toLowerCase()}-${expediente.codigoNomenclatura}${invitado ? `-${invitado.rif}` : ''}.docx`,
       });
       return this.leerEstado(db, expediente);
     });
   }
 
-  async invitacionesPdf(expedienteId: string, user: UsuarioActual) {
+  /** Las invitaciones vigentes de todos los proveedores, un Word por cada uno, en un ZIP. */
+  async invitacionesZip(expedienteId: string, user: UsuarioActual) {
     const expediente = await this.acceso.assert(expedienteId, user);
     const estado = await this.leerEstado(this.prisma, expediente);
+    const invitaciones = await this.prisma.contratacionDirectaDocumento.findMany({
+      where: { expedienteId, tipo: 'INVITACION', estaDesactualizado: false },
+      select: { invitadoId: true, nombre: true, contenido: true },
+    });
     if (
       !estado.invitados.length ||
-      !estado.invitados.every((invitado) =>
-        estado.documentos.some(
-          (doc) =>
-            doc.tipo === 'INVITACION' && doc.invitadoId === invitado.id && !doc.estaDesactualizado,
-        ),
-      )
+      !estado.invitados.every((invitado) => invitaciones.some((d) => d.invitadoId === invitado.id))
     ) {
       throw new ConflictException('Genere las invitaciones vigentes de todos los proveedores');
     }
-    const hojas = await Promise.all(
-      estado.invitados.map((invitado) =>
-        this.armarDocumento(this.prisma, expediente, estado, 'INVITACION', invitado),
-      ),
-    );
+    const zip = new PizZip();
+    for (const invitacion of invitaciones) {
+      zip.file(invitacion.nombre.replace(/[\\/]/g, '-'), invitacion.contenido);
+    }
     return {
-      contenido: await crearPdfDirecta(hojas),
-      nombre: `invitaciones-${expediente.codigoNomenclatura}.pdf`,
+      contenido: zip.generate({ type: 'nodebuffer', compression: 'DEFLATE' }),
+      nombre: `invitaciones-${expediente.codigoNomenclatura}.zip`,
     };
   }
 
   async condicionesZip(expedienteId: string, user: UsuarioActual) {
-    const expediente = await this.acceso.assert(expedienteId, user);
+    // Solo verifica el acceso: el ZIP se arma con lo guardado del expediente.
+    await this.acceso.assert(expedienteId, user);
     const [config, condiciones] = await Promise.all([
       this.prisma.contratacionDirecta.findUnique({
         where: { expedienteId },
@@ -659,120 +656,98 @@ export class Fase1DirectaService {
     });
   }
 
+  /** Llena la plantilla de documentación del documento pedido. */
   private async armarDocumento(
     db: Prisma.TransactionClient,
     expediente: ExpedienteDirecta,
     estado: EstadoDirecta,
     tipo: DocumentoFase1Directa,
     invitado?: Invitado,
-  ) {
-    const datosExpediente = await db.expedienteContratacion.findUnique({
+  ): Promise<Buffer> {
+    const ctx = await this.contextoDocumentos(db, expediente, estado);
+    const datos = {
+      ACTIVIDADES_PREVIAS: () => datosActividadesPrevias(ctx),
+      PUNTO_CUENTA: () => datosPuntoCuenta(ctx),
+      REMISION_COMISION: () => datosRemisionComision(ctx),
+      OPINION_COMISION: () => datosOpinionComision(ctx),
+      CONDICIONES: () => datosCondiciones(ctx),
+      ACTA_INICIO: () => datosActaInicio(ctx),
+      INVITACION: () => datosInvitacion(ctx, invitado!),
+    }[tipo]();
+    // En Actividades Previas cada dato es una fila: la que no aplica se quita completa.
+    return renderizarPlantillaDirecta(PLANTILLAS[tipo], datos, {
+      quitarFilasVacias: tipo === 'ACTIVIDADES_PREVIAS',
+    });
+  }
+
+  /** Todo lo que leen las plantillas de la Fase 1, en una sola consulta. */
+  private async contextoDocumentos(
+    db: Prisma.TransactionClient,
+    expediente: ExpedienteDirecta,
+    estado: EstadoDirecta,
+  ): Promise<ContextoFase1> {
+    const datos = await db.expedienteContratacion.findUnique({
       where: { id: expediente.id },
       select: {
-        ente: { select: { nombre: true, rif: true, ciudad: true } },
-        autoridad: { select: { nombreCompletoAutoridad: true, cargoOficialAutoridad: true } },
-        unidadUsuaria: {
-          select: { nombreUnidadUsuaria: true, nombreResponsableUnidadUsuaria: true },
-        },
-        unidadContratante: {
-          select: { nombreUnidadContratante: true, nombreResponsableUnidad: true },
-        },
-        comision: { select: { denominacionComision: true } },
+        autoridadFirmaComoDelegado: true,
+        ente: { select: { nombre: true, rif: true, ciudad: true, organoAdscripcion: true } },
+        autoridad: true,
+        unidadUsuaria: true,
+        unidadContratante: true,
+        comision: { select: { miembros: { where: { deletedAt: null } } } },
+        fasePreparatoria: true,
       },
     });
-    const ente = datosExpediente?.ente;
-    const secciones: SeccionDirecta[] = [
-      {
-        titulo: ente?.nombre ?? 'Ente contratante',
-        lineas: [
-          `RIF: ${ente?.rif ?? ''}`,
-          `Ciudad: ${ente?.ciudad ?? ''}`,
-          `Expediente: ${expediente.codigoNomenclatura}`,
-          `Objeto: ${expediente.descripcionObjeto}`,
-          `Causal: ${expediente.causalProcedenciaCd ?? ''}`,
-        ],
+    const uu = datos?.unidadUsuaria;
+    const uc = datos?.unidadContratante;
+    return {
+      expediente: {
+        codigoNomenclatura: expediente.codigoNomenclatura,
+        descripcionObjeto: expediente.descripcionObjeto,
+        numeralCausal: expediente.numeralCausalProcedenciaCd,
+        tipoContratacion: expediente.modalidad.tipoContratacion,
+        valorUcauBase: Number(expediente.modalidad.valorUcauBase),
+        valorUcau:
+          expediente.modalidad.valorUcau == null ? null : Number(expediente.modalidad.valorUcau),
+        montoEstimadoBs: Number(expediente.modalidad.montoEstimadoBs),
+        firmaComoDelegado: Boolean(datos?.autoridadFirmaComoDelegado),
       },
-    ];
-    const actores = datosExpediente
-      ? datosEnDocumento('Responsables', {
-          maximaAutoridad: datosExpediente.autoridad
-            ? `${datosExpediente.autoridad.nombreCompletoAutoridad}, ${datosExpediente.autoridad.cargoOficialAutoridad}`
-            : '',
-          unidadUsuaria: datosExpediente.unidadUsuaria
-            ? `${datosExpediente.unidadUsuaria.nombreUnidadUsuaria}, ${datosExpediente.unidadUsuaria.nombreResponsableUnidadUsuaria}`
-            : '',
-          unidadContratante: datosExpediente.unidadContratante
-            ? `${datosExpediente.unidadContratante.nombreUnidadContratante}, ${datosExpediente.unidadContratante.nombreResponsableUnidad}`
-            : '',
-          comision: datosExpediente.comision?.denominacionComision,
-        })
-      : null;
-    if (actores?.lineas.length) secciones.push(actores);
-    const modulos = estado.modulos;
-    if (tipo === 'ACTIVIDADES_PREVIAS')
-      secciones.push(
-        datosEnDocumento('Justificación', modulos['actividades-previas']?.datos ?? {}),
-      );
-    if (tipo === 'REMISION_COMISION') {
-      const comision = modulos['intervencion-comision']?.datos ?? {};
-      secciones.push(
-        datosEnDocumento('Remisión y anexos', {
-          numeroRemision: comision.numeroRemision,
-          fechaRemision: comision.fechaRemision,
-          anexos: comision.anexos,
-        }),
-      );
-    }
-    if (tipo === 'CONDICIONES') {
-      for (const [modulo, titulo] of Object.entries(REQUISITOS_FASE1)) {
-        const dato = modulos[modulo as ModuloDirecta];
-        if (dato?.estado === 'COMPLETADO') secciones.push(datosEnDocumento(titulo, dato.datos));
-      }
-      secciones.push({
-        titulo: 'Presupuesto base',
-        lineas: [
-          ...estado.presupuesto.items.map(
-            (item) =>
-              `${item.descripcion} — ${item.cantidad} ${item.unidad} × Bs. ${item.precioUnitario} · Partida ${item.partida}`,
-          ),
-          `Total con tributos aplicables: Bs. ${estado.presupuesto.total}`,
-        ],
-      });
-      const especificacion = texto(
-        modulos['especificaciones-tecnicas']?.datos ?? {},
-        'archivoId',
-        64,
-      );
-      const archivo = await db.contratacionDirectaArchivo.findFirst({
-        where: { id: especificacion, expedienteId: expediente.id },
-        select: { nombre: true },
-      });
-      if (archivo) secciones.push({ titulo: 'Anexo técnico', lineas: [archivo.nombre] });
-    }
-    if (tipo === 'ACTA_INICIO' || tipo === 'INVITACION') {
-      secciones.push(
-        datosEnDocumento(
-          'Formalidades, lapsos y lugar de recepción',
-          modulos['acta-inicio-invitacion']?.datos ?? {},
-        ),
-      );
-    }
-    if (tipo === 'ACTA_INICIO') {
-      secciones.push({
-        titulo: 'Proveedores seleccionados',
-        lineas: estado.invitados.map((i) => `${i.razonSocial} · ${i.rif}`),
-      });
-    }
-    if (invitado)
-      secciones.push({
-        titulo: `Destinatario: ${invitado.razonSocial}`,
-        lineas: [
-          `RIF: ${invitado.rif}`,
-          `Atención: ${invitado.representante}`,
-          `Correo: ${invitado.correo}`,
-          'Se solicita presentar oferta conforme a las Condiciones de la Contratación y al lapso indicado.',
-        ],
-      });
-    return { titulo: NOMBRES_DOCUMENTO[tipo], secciones };
+      ente: {
+        nombre: datos?.ente.nombre ?? null,
+        rif: datos?.ente.rif ?? null,
+        ciudad: datos?.ente.ciudad ?? null,
+        organoAdscripcion: datos?.ente.organoAdscripcion ?? null,
+      },
+      autoridad: datos?.autoridad ?? null,
+      unidadUsuaria: uu
+        ? {
+            nombre: uu.nombreUnidadUsuaria,
+            responsable: uu.nombreResponsableUnidadUsuaria,
+            cargo: uu.cargoResponsableUnidadUsuaria,
+          }
+        : null,
+      unidadContratante: uc
+        ? {
+            nombre: uc.nombreUnidadContratante,
+            responsable: uc.nombreResponsableUnidadContratante || uc.nombreResponsableUnidad,
+            cedula: uc.cedulaResponsableUnidadContratante,
+            cargo: uc.cargoResponsable,
+            designacion: uc.datosDesignacionUnidadContratante,
+          }
+        : null,
+      miembrosComision: (datos?.comision?.miembros ?? []).map((m) => ({
+        nombre: m.nombreCompletoMiembro,
+        cedula: m.cedulaMiembro,
+        tipo: m.tipoMiembro,
+        area: m.areaRepresentacion,
+      })),
+      modulos: estado.modulos,
+      invitados: estado.invitados,
+      presupuesto: estado.presupuesto.items,
+      requiereComision: estado.requiereComision,
+      aplicaCrs: estado.aplicaCrs,
+      requiereExclusividad: estado.requiereExclusividad,
+      fasePreparatoria: (datos?.fasePreparatoria as Record<string, unknown> | null) ?? null,
+    };
   }
 }
