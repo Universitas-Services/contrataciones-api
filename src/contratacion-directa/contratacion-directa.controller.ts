@@ -149,12 +149,12 @@ export class ContratacionDirectaController {
     return this.fase1.generar(id, clase, textoOpcional(objeto(body), 'invitadoId', 64), user);
   }
 
-  @Get('fase-1/invitaciones.pdf')
+  @Get('fase-1/invitaciones.zip')
   @Roles(...LECTURA)
-  async invitacionesPdf(@Param('expedienteId') id: string, @CurrentUser() user: UsuarioActual) {
-    const { nombre, contenido } = await this.fase1.invitacionesPdf(id, user);
+  async invitacionesZip(@Param('expedienteId') id: string, @CurrentUser() user: UsuarioActual) {
+    const { nombre, contenido } = await this.fase1.invitacionesZip(id, user);
     return new StreamableFile(contenido, {
-      type: 'application/pdf',
+      type: 'application/zip',
       disposition: disposicionDirecta(nombre, true),
     });
   }

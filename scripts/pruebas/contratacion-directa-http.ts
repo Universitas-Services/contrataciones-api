@@ -110,6 +110,17 @@ function esWord(buffer: Buffer) {
   assert.equal(buffer.toString('ascii', 0, 2), 'PK', 'Se esperaba un archivo OOXML');
 }
 
+/** El Word salió de la plantilla de documentación y no quedó ninguna marca sin llenar. */
+function plantillaLlena(buffer: Buffer, nombre: string) {
+  const texto = new PizZip(buffer)
+    .file('word/document.xml')
+    ?.asText()
+    .replace(/<[^>]+>/g, '');
+  assert(texto, `${nombre}: sin document.xml`);
+  assert(!/\{[#/^]?[\w.]+\}/.test(texto), `${nombre}: quedaron marcas sin llenar`);
+  assert(!/\[object Object\]|undefined/.test(texto), `${nombre}: datos mal convertidos`);
+}
+
 async function preparar(
   unidadId: string,
   pdf: Uint8Array<ArrayBuffer>,
@@ -182,13 +193,14 @@ async function preparar(
       datosInvitadoDirecta(soporte, i),
     ));
   }
-  for (const tipo of ['ACTIVIDADES_PREVIAS', 'CONDICIONES', 'ACTA_INICIO']) {
+  for (const tipo of ['ACTIVIDADES_PREVIAS', 'PUNTO_CUENTA', 'CONDICIONES', 'ACTA_INICIO']) {
     const { documentos } = await http<Preparacion>('POST', `${cd}/fase-1/documentos/${tipo}`, {});
     const doc = documentos.find((d) => d.tipo === tipo);
     assert(doc, `Documento ${tipo} sin referencia`);
     if (!escenario) {
       const contenido = await http<Buffer>('GET', `${cd}/documentos/${doc.id}`);
       esWord(contenido);
+      plantillaLlena(contenido, tipo);
       if (tipo === 'CONDICIONES') {
         const zip = await http<Buffer>('GET', `${cd}/fase-1/condiciones.zip`);
         esWord(zip);
@@ -221,8 +233,14 @@ async function preparar(
   for (const invitado of invitados)
     await http('POST', `${cd}/fase-1/documentos/INVITACION`, { invitadoId: invitado.id });
   if (!escenario) {
-    const paquete = await http<Buffer>('GET', `${cd}/fase-1/invitaciones.pdf`);
-    assert.equal(paquete.toString('ascii', 0, 5), '%PDF-');
+    // Una invitación en Word por proveedor, juntas en un ZIP.
+    const paquete = new PizZip(await http<Buffer>('GET', `${cd}/fase-1/invitaciones.zip`));
+    const invitaciones = Object.values(paquete.files).filter((item) => !item.dir);
+    assert.equal(invitaciones.length, invitados.length, 'Una invitación por proveedor');
+    for (const invitacion of invitaciones) {
+      esWord(invitacion.asNodeBuffer());
+      plantillaLlena(invitacion.asNodeBuffer(), invitacion.name);
+    }
   }
   assert((await http<Preparacion>('POST', `${cd}/fase-1/cerrar`)).cerrada);
   return { id, cd, f4, invitados };
