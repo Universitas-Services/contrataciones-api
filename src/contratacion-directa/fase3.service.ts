@@ -14,7 +14,8 @@ import {
   guardarDocumentoDirecta,
   MIME_DOCX,
 } from './contratacion-directa.documento';
-import { requiereComision as aplicaComision } from './contratacion-directa.reglas';
+import { requiereComision as aplicaComision, objeto } from './contratacion-directa.reglas';
+import { CAUSAS_DESIERTO_DIRECTA } from './fase2-directa.service';
 import type {
   CaracterDirectaDto,
   DesiertoFase3DirectaDto,
@@ -49,6 +50,11 @@ function textoObligatorio(value: string | undefined, mensaje: string) {
   return texto;
 }
 
+/** 'AAAA-MM-DD' → 'DD/MM/AAAA'. */
+function ddmmaaaa(fecha: string) {
+  return fecha.split('-').reverse().join('/');
+}
+
 function importeBs(value?: number) {
   return value == null
     ? 'No aplica'
@@ -64,7 +70,7 @@ export class Fase3DirectaService {
 
   private async estado(db: Db, expediente: ExpedienteDirecta) {
     const expedienteId = expediente.id;
-    const [fases, fase3, participantes, evaluaciones, items] = await Promise.all([
+    const [fases, fase3, participantes, evaluaciones, items, fase1, ciclos] = await Promise.all([
       db.contratacionDirecta.findUnique({ where: { expedienteId } }),
       db.contratacionDirectaFase3.findUnique({ where: { expedienteId } }),
       db.contratacionDirectaInvitado.findMany({ where: { expedienteId, deletedAt: null } }),
@@ -80,9 +86,33 @@ export class Fase3DirectaService {
         where: { expedienteId, deletedAt: null },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       }),
+      db.fasePreparatoria.findUnique({
+        where: { expedienteId },
+        select: {
+          requiereGarantiaLaboral: true,
+          porcentajeGarantiaLaboral: true,
+          porcentajeFielCumplimiento: true,
+          porcentajeMantenimientoOferta: true,
+        },
+      }),
+      db.decaimientoFase4.findMany({
+        where: { expedienteId, deletedAt: null },
+        orderBy: { numeroCiclo: 'asc' },
+        select: {
+          numeroCiclo: true,
+          estado: true,
+          decision: true,
+          infractorEvaluacionId: true,
+          subsiguienteEvaluacionId: true,
+        },
+      }),
     ]);
 
     const dictamenes = (fase3?.dictamenes ?? {}) as unknown as Dictamenes;
+    const porcentaje = (valor: Prisma.Decimal | null | undefined) =>
+      valor == null ? null : Number(valor);
+    const aspectos = objeto(objeto(fases?.modulos)['aspectos-generales']);
+    const plazoFase1 = objeto(aspectos.datos).plazoEjecucion;
     const documentos = documentosFase3Directa(fase3?.documentos);
     const participantesPorEvaluacion = new Map(
       participantes
@@ -95,8 +125,18 @@ export class Fase3DirectaService {
         const participante = participantesPorEvaluacion.get(e.id)!;
         const evaluacion = participante.evaluacion as unknown as {
           LEGAL?: { rnc?: Rnc };
-          ECONOMICA?: { justificacion?: string };
+          ECONOMICA?: {
+            justificacion?: string;
+            gastosAdministrativos?: number;
+            utilidadNeta?: number;
+          };
         };
+        const dictamen = (dictamenes[e.id] as DictamenDirectaDto | undefined) ?? null;
+        const rncFase2 = evaluacion?.LEGAL?.rnc ?? null;
+        const decaido = ciclos.find((c) => c.infractorEvaluacionId === e.id);
+        const readjudicado = ciclos.find(
+          (c) => c.decision === 'SUBSIGUIENTE' && c.subsiguienteEvaluacionId === e.id,
+        );
         return {
           evaluacionId: e.id,
           nombre: e.nombreProveedorEvaluado,
@@ -104,9 +144,19 @@ export class Fase3DirectaService {
           montoOfertaBs: Number(e.oferta.montoOfertaBs),
           posicionPrelacion: e.posicionPrelacion,
           puntuacionFinal: null,
-          rnc: evaluacion?.LEGAL?.rnc ?? null,
+          rnc: dictamen?.rnc ?? rncFase2,
+          rncFase2,
           justificacionPrecio: evaluacion?.ECONOMICA?.justificacion ?? null,
-          dictamen: dictamenes[e.id] ?? null,
+          gastosAdministrativos: evaluacion?.ECONOMICA?.gastosAdministrativos ?? null,
+          utilidadNeta: evaluacion?.ECONOMICA?.utilidadNeta ?? null,
+          dictamen,
+          decaimiento: {
+            decaido: !!decaido,
+            cicloDecaimiento: decaido?.numeroCiclo ?? null,
+            estadoDecaimiento: decaido?.estado ?? null,
+            readjudicado: !!readjudicado,
+            cicloReadjudicacion: readjudicado?.numeroCiclo ?? null,
+          },
         };
       })
       .sort(
@@ -158,6 +208,15 @@ export class Fase3DirectaService {
       caracter,
       requiereComision,
       requiereJustificacionEmergencia: expediente.numeralCausalProcedenciaCd === '4',
+      fase2CerradaAt: fases?.fase2CerradaAt ?? null,
+      fase1: {
+        plazoEjecucion: typeof plazoFase1 === 'string' ? plazoFase1 : null,
+        requiereGarantiaLaboral: fase1?.requiereGarantiaLaboral ?? false,
+        porcentajeGarantiaLaboral: porcentaje(fase1?.porcentajeGarantiaLaboral),
+        porcentajeFielCumplimiento: porcentaje(fase1?.porcentajeFielCumplimiento),
+        porcentajeMantenimientoOferta: porcentaje(fase1?.porcentajeMantenimientoOferta),
+      },
+      requiereGarantiaLaboral: fase1?.requiereGarantiaLaboral ?? false,
       cerradaAt,
       oferentes,
       items: items.map((i) => ({
@@ -407,13 +466,18 @@ export class Fase3DirectaService {
         throw new BadRequestException('Indique el sentido de la opinión técnica.');
       }
       if (tipo === 'resolucion') {
+        // La justificación del apartamiento se integra en la motivación (p. 200).
         textoObligatorio(dto.motivacion, 'Complete la motivación de la Máxima Autoridad.');
-        if (previo?.sentido === 'NO_FAVORABLE') {
-          textoObligatorio(
-            dto.justificacionApartamiento,
-            'Justifique el apartamiento de la opinión no favorable.',
-          );
+        if (dto.fechaNotificacion != null) {
+          if (!fechaValida(dto.fechaNotificacion))
+            throw new BadRequestException('fechaNotificacion: indique una fecha válida.');
+          if (dto.fechaNotificacion < dto.fecha)
+            throw new BadRequestException(
+              'fechaNotificacion: no puede ser anterior a la fecha de la resolución.',
+            );
         }
+      } else if (dto.fechaNotificacion != null) {
+        throw new BadRequestException('fechaNotificacion solo se registra con la resolución.');
       }
       const secciones = this.seccionesDocumento(expediente, actual, tipo, dto);
       const orden = ['informe', 'remision', 'opinion', 'resolucion', 'notificacion'];
@@ -435,7 +499,7 @@ export class Fase3DirectaService {
         tipo: tipo.toUpperCase(),
         creadoPor: user.id,
         invitadoId: invitado?.id,
-        nombre: `${tipo}-cd.docx`,
+        nombre: `${tipo}-cd-${expediente.codigoNomenclatura}.docx`,
         mimeType: MIME_DOCX,
         contenido: binario,
       });
@@ -444,6 +508,8 @@ export class Fase3DirectaService {
         tipo,
         numero: dto.numero.trim(),
         fecha: dto.fecha,
+        ...(tipo === 'resolucion' &&
+          dto.fechaNotificacion && { fechaNotificacion: dto.fechaNotificacion }),
         secciones,
         datos: { ...dto },
         ...(ganador && { evaluacionId: ganador.evaluacionId }),
@@ -477,7 +543,7 @@ export class Fase3DirectaService {
           `Contratación Directa · ${expediente.codigoNomenclatura}`,
           `Objeto: ${expediente.descripcionObjeto}`,
           `Correlativo: ${dto.numero.trim()}`,
-          `Fecha: ${dto.fecha}`,
+          `Fecha: ${ddmmaaaa(dto.fecha)}`,
         ],
       },
     ];
@@ -502,11 +568,16 @@ export class Fase3DirectaService {
             `Plazo: ${d.plazoDias} días`,
             `Partidas: ${d.partidas?.join(', ')}`,
             `Renglones: ${renglones}`,
-            `Estado RNC según evaluación: ${ganador.rnc ?? 'Sin dato'}`,
+            `Estado RNC: ${ganador.rnc ?? 'Sin dato'}`,
             `Cumplimiento técnico: ${d.cumplimientoTecnico}`,
             `Capacidad operativa: ${d.capacidadOperativa}`,
-            ...(d.manoObraBs != null ? [`Mano de obra: ${importeBs(d.manoObraBs)}`] : []),
-            ...(d.validacionGarantia ? [`Validación de garantía: ${d.validacionGarantia}`] : []),
+            // La mano de obra y la validación de garantía son datos internos: no van al oficio.
+            ...(tipo !== 'notificacion' && d.manoObraBs != null
+              ? [`Mano de obra: ${importeBs(d.manoObraBs)}`]
+              : []),
+            ...(tipo !== 'notificacion' && d.validacionGarantia
+              ? [`Validación de garantía: ${d.validacionGarantia}`]
+              : []),
             ...(d.justificacionMonto ? [`Ajuste del monto: ${d.justificacionMonto}`] : []),
           ],
         });
@@ -566,10 +637,14 @@ export class Fase3DirectaService {
         titulo: 'Motivación y decisión',
         lineas: [
           dto.motivacion!.trim(),
-          ...(dto.justificacionApartamiento?.trim()
+          ...(dto.justificacionApartamiento?.trim() &&
+          dto.justificacionApartamiento.trim() !== dto.motivacion!.trim()
             ? [
                 `Razones del apartamiento de la opinión técnica: ${dto.justificacionApartamiento.trim()}`,
               ]
+            : []),
+          ...(dto.fechaNotificacion
+            ? [`Fecha de notificación de la adjudicación: ${ddmmaaaa(dto.fechaNotificacion)}`]
             : []),
         ],
       });
@@ -619,7 +694,7 @@ export class Fase3DirectaService {
         tipo: 'ACUSE',
         creadoPor: user.id,
         invitadoId: invitado?.id,
-        nombre: `acuse-notificacion-cd.${extension}`,
+        nombre: `acuse-notificacion-cd-${expediente.codigoNomenclatura}.${extension}`,
         mimeType,
         contenido: archivo.buffer,
       });
@@ -691,6 +766,14 @@ export class Fase3DirectaService {
             `Objeto: ${expediente.descripcionObjeto}`,
           ],
         },
+        ...(dto.causal
+          ? [
+              {
+                titulo: 'Causal',
+                lineas: [`Causal ${dto.causal}: ${CAUSAS_DESIERTO_DIRECTA[dto.causal - 1]}`],
+              },
+            ]
+          : []),
         { titulo: 'Motivación', lineas: [dto.motivacion.trim()] },
         {
           titulo: 'Dictámenes',
@@ -725,14 +808,14 @@ export class Fase3DirectaService {
           ...base,
           {
             titulo: 'Emisión',
-            lineas: [`Correlativo: ${entrada.numero.trim()}`, `Fecha: ${entrada.fecha}`],
+            lineas: [`Correlativo: ${entrada.numero.trim()}`, `Fecha: ${ddmmaaaa(entrada.fecha)}`],
           },
         ];
         const id = await this.registrar(tx, {
           expedienteId,
           tipo: entrada.tipo.toUpperCase().replaceAll('-', '_'),
           creadoPor: user.id,
-          nombre: `${entrada.tipo}-cd.docx`,
+          nombre: `${entrada.tipo}-cd-${expediente.codigoNomenclatura}.docx`,
           mimeType: MIME_DOCX,
           contenido: crearDocxDirecta(entrada.titulo, secciones),
         });
@@ -741,6 +824,7 @@ export class Fase3DirectaService {
           tipo: entrada.tipo,
           numero: entrada.numero.trim(),
           fecha: entrada.fecha,
+          ...(dto.causal && { causal: dto.causal }),
           secciones,
         });
       }
@@ -756,7 +840,9 @@ export class Fase3DirectaService {
         data: {
           estatusProceso: 'DESIERTO',
           declaratoriaDesierto: true,
-          causalDeclaratoriaDesierto: 'Ningún oferente calificado fue adjudicado',
+          causalDeclaratoriaDesierto: dto.causal
+            ? `${dto.causal}. ${CAUSAS_DESIERTO_DIRECTA[dto.causal - 1]}`
+            : 'Ningún oferente calificado fue adjudicado',
           justificacionDeclaratoriaDesierto: dto.motivacion.trim(),
           updatedBy: user.id,
         },

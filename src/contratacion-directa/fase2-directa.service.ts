@@ -47,7 +47,7 @@ const POSICIONES = [
   'Novena',
   'Décima',
 ];
-const CAUSAS = [
+export const CAUSAS_DESIERTO_DIRECTA = [
   'Ninguna oferta haya sido presentada',
   'Todas las ofertas fueron rechazadas o los oferentes descalificados',
   'La continuación del procedimiento podría causar perjuicio al contratante',
@@ -411,7 +411,7 @@ export class Fase2DirectaService {
         data: {
           estatusProceso: 'DESIERTO',
           declaratoriaDesierto: true,
-          causalDeclaratoriaDesierto: `${causal}. ${CAUSAS[causal - 1]}`,
+          causalDeclaratoriaDesierto: `${causal}. ${CAUSAS_DESIERTO_DIRECTA[causal - 1]}`,
           justificacionDeclaratoriaDesierto: justificacion,
           updatedBy: user.id,
         },
@@ -514,7 +514,7 @@ export class Fase2DirectaService {
       },
       {
         titulo: 'Causal y motivación',
-        lineas: [`Causal ${causal}: ${CAUSAS[causal - 1]}`, justificacion],
+        lineas: [`Causal ${causal}: ${CAUSAS_DESIERTO_DIRECTA[causal - 1]}`, justificacion],
       },
       {
         titulo: 'Resultado de los invitados',
