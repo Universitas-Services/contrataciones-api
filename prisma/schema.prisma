@@ -713,6 +713,8 @@ model CronogramaExpediente {
   alertas                          AlertaCronograma[]
   tieneConflictoFestivo            Boolean                @default(false) @map("ind_tiene_conflicto_festivo")
   fechaVerificacionRecaudos        DateTime?              @map("fec_verificacion_recaudos")
+  /// Hitos propios del cronograma de Contratación Directa (fecEnvioInvitacionCd, …; AAAA-MM-DD)
+  hitosDirecta                     Json?                  @map("hitos_directa_cd")
 
   @@index([expedienteId])
   @@map("tb_cronograma_expediente")

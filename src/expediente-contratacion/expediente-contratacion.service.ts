@@ -20,7 +20,7 @@ import { GenerarCronogramaCCDto } from './dto/generar-cronograma-cc.dto';
 import { GenerarCronogramaCPDto } from './dto/generar-cronograma-cp.dto';
 import { GenerarCronogramaCDDto } from './dto/generar-cronograma-cd.dto';
 import { GenerarCronogramaMEDto } from './dto/generar-cronograma-me.dto';
-import { UpdateCronogramaExpedienteDto } from './dto/update-cronograma.dto';
+import { leerHitosDirecta, UpdateCronogramaExpedienteDto } from './dto/update-cronograma.dto';
 import { EstatusProceso, RolUsuario, Prisma } from '@prisma/client';
 import { BusinessDaysUtil } from '../common/utils/business-days.util';
 import { CronogramaEnteService } from '../cronograma-ente/cronograma-ente.service';
@@ -715,6 +715,10 @@ export class ExpedienteContratacionService {
     const diffDias = BusinessDaysUtil.getBusinessDaysDifference(fechaLlamado, fechaActo, diasEnte);
 
     const tipo = expediente.modalidad?.tipoContratacion;
+    const esDirecta = expediente.modalidad?.modalidadSeleccion === 'ADJUDICACION_DIRECTA';
+    if (dto.hitosDirecta && !esDirecta)
+      throw new BadRequestException('hitosDirecta solo aplica a Contratación Directa');
+    const hitosDirecta = esDirecta && dto.hitosDirecta ? leerHitosDirecta(dto.hitosDirecta) : null;
     const dia = (fecha: string) => new Date(`${fecha.split('T')[0]}T00:00:00Z`);
     if (tipo && expediente.modalidad?.modalidadSeleccion === 'LICITACION_PUBLICA') {
       const errores = validarActoUnico(
@@ -734,15 +738,16 @@ export class ExpedienteContratacionService {
         throw new BadRequestException({ message: errores.join(' '), errores });
       }
     }
-    if (tipo === 'BIENES' && diffDias < 7)
+    // Los mínimos de días hábiles son del Concurso Abierto: la Contratación Directa no los tiene.
+    if (!esDirecta && tipo === 'BIENES' && diffDias < 7)
       throw new BadRequestException(
         'Para BIENES, el acto de recepción debe ser mínimo 7 días hábiles después del llamado.',
       );
-    if (tipo === 'SERVICIOS' && diffDias < 9)
+    if (!esDirecta && tipo === 'SERVICIOS' && diffDias < 9)
       throw new BadRequestException(
         'Para SERVICIOS, el acto de recepción debe ser mínimo 9 días hábiles después del llamado.',
       );
-    if ((tipo === 'OBRAS' || tipo === 'MIXTO') && diffDias < 11)
+    if (!esDirecta && (tipo === 'OBRAS' || tipo === 'MIXTO') && diffDias < 11)
       throw new BadRequestException(
         'Para OBRAS, el acto de recepción debe ser mínimo 11 días hábiles después del llamado.',
       );
@@ -776,6 +781,7 @@ export class ExpedienteContratacionService {
           fechaLimiteNotificacion: new Date(dto.fechaLimiteNotificacion + 'T00:00:00Z'),
           fechaLimiteGarantias: new Date(dto.fechaLimiteGarantias + 'T00:00:00Z'),
           fechaLimiteFirmaContrato: new Date(dto.fechaLimiteFirmaContrato + 'T00:00:00Z'),
+          ...(hitosDirecta && { hitosDirecta }),
           tieneConflictoFestivo: false,
           updatedBy: userId,
         };

@@ -155,6 +155,45 @@ async function preparar(
   const cd = `/contratacion-directa/expedientes/${id}`;
   const f4 = `/formalizacion-fase4/expediente/${id}`;
   console.log(`Expediente de prueba ${id} (${codigo})`);
+  if (!escenario) {
+    // Cronograma de CD: sin los mínimos de días hábiles del Concurso Abierto y con sus hitos.
+    const columnas = Object.fromEntries(
+      [
+        'fechaLlamadoParticipar',
+        'fechaInicioDisponibilidadPliego',
+        'fechaFinDisponibilidadPliego',
+        'fechaSolicitudAclaratorias',
+        'fechaRespuestaAclaratorias',
+        'fechaModificacionPliego',
+        'fechaActoRecepcionAperturaSobres',
+        'fechaLimiteEvaluacion',
+        'fechaLimiteAdjudicacion',
+        'fechaLimiteNotificacion',
+        'fechaLimiteGarantias',
+        'fechaLimiteFirmaContrato',
+      ].map((campo) => [campo, '2026-11-09']),
+    );
+    const hitosDirecta = {
+      fecEnvioInvitacionCd: '2026-11-09',
+      fecRecepcionOfertaCd: '2026-11-11',
+      fecLimiteAdjudicacionCd: '2026-11-13',
+      fecLimiteNotificacionCd: '2026-11-16',
+      fecLimiteGarantiasCd: '2026-11-23',
+      fecLimiteFirmaContratoCd: '2026-11-26',
+    };
+    await http(
+      'PUT',
+      `/expedientes/${id}/cronograma`,
+      { ...columnas, hitosDirecta: { ...hitosDirecta, fecRecepcionOfertaCd: '2026-11-08' } },
+      400,
+    );
+    await http('PUT', `/expedientes/${id}/cronograma`, { ...columnas, hitosDirecta });
+    const ficha = await http<{ data: { cronograma: { hitosDirecta: unknown } | null } }>(
+      'GET',
+      `/expedientes/${id}`,
+    );
+    assert.deepEqual(ficha.data.cronograma?.hitosDirecta, hitosDirecta);
+  }
 
   await http('POST', `${cd}/fase-1/documentos/CONDICIONES`, {}, 409);
   const { id: especificaciones } = await http<{ id: string }>(
