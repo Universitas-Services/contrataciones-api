@@ -3,14 +3,23 @@
  * Cada entrada es título + texto sugerido para precarga del editor (UNIVERSITAS).
  * TARJETA 23 (cláusula custom vacía) no se siembra.
  */
-export const CLAUSULAS_GENERICAS_SEED: Array<{ titulo: string; cuerpo: string }> = [
+type ModalidadCatalogo = 'GENERAL' | 'CONCURSO_ABIERTO' | 'CONTRATACION_DIRECTA';
+
+export const CLAUSULAS_GENERICAS_SEED: Array<{
+  titulo: string;
+  cuerpo: string;
+  /** Sin modalidad, la cláusula sirve para todas (GENERAL). */
+  modalidad?: ModalidadCatalogo;
+}> = [
   {
     titulo: 'OBJETO DEL CONTRATO',
+    modalidad: 'CONCURSO_ABIERTO',
     cuerpo:
       'El objeto del presente contrato es la {desc_objeto_contratacion_au_au}, de conformidad con las condiciones, especificaciones técnicas y alcances definidos en el Pliego de Condiciones y en la oferta presentada por “LA CONTRATISTA” en el procedimiento competitivo N° {cod_nomenclatura_proceso_au_au}, y los anexos que más adelante se identifican y que forman parte integrante de este contrato.',
   },
   {
     titulo: 'DOCUMENTOS CONTRACTUALES',
+    modalidad: 'CONCURSO_ABIERTO',
     cuerpo: `Forman parte integrante de este Contrato, siendo de obligatorio cumplimiento los siguientes Anexos que se mencionan a continuación:
 - Anexo A: Oferta y Presupuesto detallado presentado por “LA CONTRATISTA”.
 - Anexo B: Seguros y Garantías.
@@ -71,6 +80,7 @@ a) GARANTÍA DE FIEL CUMPLIMIENTO: A los efectos de asegurar el fiel, cabal y op
   },
   {
     titulo: 'MECANISMO DE AJUSTE DE PRECIOS',
+    modalidad: 'CONCURSO_ABIERTO',
     cuerpo:
       '“LAS PARTES” convienen expresamente que para el reconocimiento de variaciones de precios que afecten realmente el valor de la presente contratación, se aplicará el siguiente mecanismo: [FORMULA ESCALATORIA O METODOLOGIA] (Fórmulas escalatorias con base en los indicadores publicados por el BCV o Comprobación Directa de Costos), conforme a lo estipulado en el pliego de condiciones y el Artículo 20 de las Normas SUNAI.',
   },
@@ -109,6 +119,7 @@ a) GARANTÍA DE FIEL CUMPLIMIENTO: A los efectos de asegurar el fiel, cabal y op
   },
   {
     titulo: 'INALTERABILIDAD DE LAS CONDICIONES',
+    modalidad: 'CONCURSO_ABIERTO',
     cuerpo:
       '“LAS PARTES” declaran que las condiciones, precios, especificaciones y plazos establecidos en el presente contrato son fiel reflejo de lo dispuesto en el Pliego de Condiciones y en la oferta presentada por “LA CONTRATISTA”, los cuales no podrán ser alterados salvo por las causales y mediante los procedimientos legalmente establecidos, en cumplimiento del artículo 119 de la Ley de Contrataciones Públicas.',
   },
@@ -133,6 +144,7 @@ Dicho finiquito tendrá como propósito:
   },
   {
     titulo: 'DURACIÓN Y VIGENCIA DEL CONTRATO',
+    modalidad: 'CONCURSO_ABIERTO',
     cuerpo:
       'Este Contrato tiene una vigencia formal que inicia a partir de [FECHA INICIO VIGENCIA], hasta [FECHA FIN VIGENCIA], ambas fechas inclusive. “LA CONTRATISTA” se compromete a cumplir fielmente los plazos establecidos, ejecutando el presente contrato de acuerdo con las condiciones exigidas en el pliego de condiciones y en la oferta técnica-económica presentada. La duración del contrato se extenderá conforme a lo descrito anteriormente y a la disponibilidad presupuestaria.',
   },
@@ -140,5 +152,46 @@ Dicho finiquito tendrá como propósito:
     titulo: 'DOMICILIO ESPECIAL Y RESOLUCIÓN DE CONTROVERSIAS',
     cuerpo:
       'Para todos los efectos derivados del presente instrumento contractual, “LAS PARTES” eligen como domicilio especial, único y excluyente la ciudad de [CIUDAD DOMICILIO ESPECIAL], a cuyos tribunales declaran someterse de forma expresa.',
+  },
+];
+
+/**
+ * Versiones de Contratación Directa de las tarjetas 1, 2, 11, 18 y 21 (documentación
+ * de CD, cláusulas del Micromódulo 6): citan el Acto Motivado, las Condiciones de la
+ * Contratación y el procedimiento de Contratación Directa en lugar del Pliego.
+ * `orden` es la posición de la tarjeta, la misma de su versión de Concurso Abierto.
+ */
+export const CLAUSULAS_CONTRATACION_DIRECTA_SEED: Array<{
+  orden: number;
+  titulo: string;
+  cuerpo: string;
+}> = [
+  {
+    orden: 1,
+    titulo: 'OBJETO DEL CONTRATO',
+    cuerpo: `El objeto del presente contrato es la {desc_objeto_contratacion_cd}, de conformidad con el Punto de Cuenta y Acto Motivado de inicio, las Especificaciones Técnicas y los alcances definidos en el documento de "Condiciones de la Contratación" y en la oferta presentada por “LA CONTRATISTA” en el procedimiento de Contratación Directa N° {cod_nomenclatura_proceso_cd}, así como los anexos que más adelante se identifican y que forman parte integrante de este contrato.`,
+  },
+  {
+    orden: 2,
+    titulo: 'DOCUMENTOS CONTRACTUALES',
+    cuerpo: `Forman parte integrante de este Contrato y se consideran plenamente reproducidos en él, siendo de obligatorio cumplimiento para “LAS PARTES”, los siguientes documentos y Anexos que se mencionan a continuación:
+- Anexo A: Oferta Técnica-Económica, Estructura de Costos y Presupuesto detallado presentado por “LA CONTRATISTA”.
+- Anexo B: Cauciones, Pólizas de Seguros, Garantías Contractuales y Solvencias de Ley.
+- Anexo C: Documento de Condiciones de la Contratación, Especificaciones Técnicas (Términos de Referencia / Cómputos Métricos) y Acto Motivado de Adjudicación Directa.`,
+  },
+  {
+    orden: 11,
+    titulo: 'MECANISMO DE AJUSTE DE PRECIOS',
+    cuerpo: `“LAS PARTES” convienen expresamente que para el reconocimiento de variaciones de precios que afecten realmente el valor de la presente contratación, se aplicará el siguiente mecanismo: [FORMULA ESCALATORIA O METODOLOGIA] (Fórmulas escalatorias con base en los indicadores publicados por el BCV o Comprobación Directa de Costos), conforme a lo estipulado en las Condiciones de la Contratación y el Artículo 20 de las Normas de Control Interno de la SUNAI.`,
+  },
+  {
+    orden: 18,
+    titulo: 'INALTERABILIDAD DE LAS CONDICIONES',
+    cuerpo: `“LAS PARTES” declaran que las condiciones, precios, especificaciones técnicas y plazos establecidos en el presente contrato son fiel reflejo de lo dispuesto en el documento de Condiciones de la Contratación y en la oferta presentada por “LA CONTRATISTA”, los cuales no podrán ser alterados salvo por las causales y mediante los procedimientos legalmente establecidos, en cumplimiento del Artículo 119 de la Ley de Contrataciones Públicas.`,
+  },
+  {
+    orden: 21,
+    titulo: 'DURACIÓN Y VIGENCIA DEL CONTRATO',
+    cuerpo: `Este Contrato tiene una vigencia formal que inicia a partir de [FECHA INICIO VIGENCIA], hasta [FECHA FIN VIGENCIA], ambas fechas inclusive. “LA CONTRATISTA” se compromete a cumplir fielmente los plazos establecidos, ejecutando el presente contrato de acuerdo con las condiciones exigidas en el documento de Condiciones de la Contratación y en la oferta técnica-económica presentada. La duración del contrato se extenderá conforme a lo descrito anteriormente y a la disponibilidad presupuestaria.`,
   },
 ];

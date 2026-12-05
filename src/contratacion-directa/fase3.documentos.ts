@@ -12,6 +12,10 @@ export interface DocumentoEmitidoFase3Directa {
   evaluacionId?: string;
   numero: string;
   fecha: string;
+  /** Resolución: fecha de notificación de la adjudicación. */
+  fechaNotificacion?: string;
+  /** Desierto: causal 2 o 3. */
+  causal?: number;
   sentido?: 'FAVORABLE' | 'NO_FAVORABLE';
   secciones: SeccionDocumentoDirecta[];
   datos?: DocumentoFase3DirectaDto;

@@ -11,6 +11,7 @@ import { PrismaService } from '../database/prisma.service';
 import type { UsuarioActual } from '../common/types/usuario-actual.type';
 import { alcanceDe, partidasDe } from './alcance-oferente.util';
 import { GuardarContratoDto } from './dto/contrato.dto';
+import { textoCausalDecaimiento } from './dto/decaimiento.dto';
 import { prelacionEfectiva } from '../evaluacion-fase3/gestion-adjudicacion/prelacion.util';
 import { compararPrelacion } from './prelacion-fase4.util';
 import {
@@ -21,7 +22,7 @@ import {
 } from './bloques-contrato';
 import { fechaLarga, resolverTokens, unirPartidas } from './tokens-contrato.resolver';
 import { DocumentosFase4Service } from './documentos-fase4.service';
-import { renderizarPildoras } from './pildoras.util';
+import { aTextoPlano, renderizarPildoras } from './pildoras.util';
 import { calcularVencimientos } from './dias-habiles.util';
 import { documentosFase3Directa } from '../contratacion-directa/fase3.documentos';
 import {
@@ -212,6 +213,21 @@ export class FormalizacionFase4Service {
     const ordenDirecta = new Map(
       invitadosDirecta.map((invitado) => [invitado.evaluacionId, invitado.id]),
     );
+    // Directa PARCIAL: número de renglón (lote) según el orden del presupuesto.
+    const renglonDe = new Map(
+      (expediente.esDirecta
+        ? await this.prisma.presupuestoItem.findMany({
+            where: { expedienteId, deletedAt: null },
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+            select: { id: true },
+          })
+        : []
+      ).map((item, indice) => [item.id, indice + 1]),
+    );
+    const dictamenesDirecta = (expediente.contratacionDirectaFase3?.dictamenes ?? {}) as Record<
+      string,
+      { adjudicado?: boolean; itemIds?: string[] } | undefined
+    >;
     const cicloActivo = ciclos.find((c) => c.estado === 'EN_CURSO') ?? null;
     const ciclosCerrados = ciclos.filter((c) => c.estado === 'CERRADO');
 
@@ -267,6 +283,19 @@ export class FormalizacionFase4Service {
                 estaDesactualizado: e.contratoFase4.documento?.estaDesactualizado ?? false,
               }
             : null,
+          // En Directa, con el contrato generado ya no procede el decaimiento sino la rescisión.
+          puedeDeclararDecaimiento:
+            estatus === 'ADJUDICADO' &&
+            !(expediente.esDirecta && e.contratoFase4?.estado === 'GENERADO'),
+          ...(expediente.esDirecta && {
+            renglones: (dictamenesDirecta[e.id]?.adjudicado
+              ? (dictamenesDirecta[e.id]?.itemIds ?? [])
+              : []
+            )
+              .map((id) => renglonDe.get(id))
+              .filter((n): n is number => n != null)
+              .sort((a, b) => a - b),
+          }),
         };
       })
       .sort(
@@ -296,7 +325,7 @@ export class FormalizacionFase4Service {
       ) &&
       (!expediente.esDirecta ||
         (!!expediente.contratacionDirectaFase3?.cerradaAt && !estadoDirectaTerminal));
-    const hayAdjudicados = oferentes.some((o) => o.estatus === 'ADJUDICADO');
+    const hayAdjudicados = oferentes.some((o) => o.puedeDeclararDecaimiento);
     const candidatosSubsiguientes = this.candidatos(
       oferentes,
       caracter,
@@ -531,6 +560,8 @@ export class FormalizacionFase4Service {
             fechaVencimientoGarantias: ciclo.fechaVencimientoGarantias,
             fechaVencimientoFirmaContrato: ciclo.fechaVencimientoFirmaContrato,
             causalDecaimiento: ciclo.causalDecaimiento,
+            causalDecaimientoTexto: textoCausalDecaimiento(ciclo.causalDecaimiento),
+            numCertificacionIncumplimiento: ciclo.numCertificacionIncumplimiento,
             alcanceReadjudicacionParcial: ciclo.alcanceReadjudicacionParcial,
             montoReadjudicadoParcialBs: num(ciclo.montoReadjudicadoParcialBs),
             montoReadjudicadoBs: num(ciclo.montoReadjudicadoBs),
@@ -922,6 +953,8 @@ export class FormalizacionFase4Service {
       nombreRepresentante: base.representante_contratista_au_au ?? undefined,
       cedulaRepresentante: base.cedula_representante_au_au ?? undefined,
       registroMercantil: base.registro_mercantil_au_au ?? undefined,
+      // Con certificado habilitado en la Fase 2, el RNC viene preseleccionado en SÍ (p. 229).
+      ...(base.tipo_soporte_rnc_presentado_cd === 'HABILITADO' && { rncHabilitado: true }),
     };
   }
 
@@ -1104,15 +1137,38 @@ export class FormalizacionFase4Service {
         ? fechaAdjudicacionDirecta
         : (expediente?.cronograma?.fechaLimiteAdjudicacion ?? null),
     });
-    return directa
-      ? {
-          ...tokens,
-          num_resolucion_adjudicacion_cd:
-            readjudicacion?.numResolucionDecaimiento ?? resolucion?.numero ?? null,
-          fec_resolucion_adjudicacion_cd: fechaAdjudicacionDirecta
-            ? fechaLarga(fechaAdjudicacionDirecta)
-            : null,
-        }
-      : tokens;
+    if (!directa) return tokens;
+    // RNC presentado en la Fase 2 (también para el subsiguiente) y supervisión de la Fase 1.
+    const [invitado, preparacion] = await Promise.all([
+      this.prisma.contratacionDirectaInvitado.findFirst({
+        where: { expedienteId, evaluacionId, deletedAt: null },
+        select: { evaluacion: true },
+      }),
+      this.prisma.contratacionDirecta.findUnique({
+        where: { expedienteId },
+        select: { modulos: true },
+      }),
+    ]);
+    const legal = (invitado?.evaluacion as { LEGAL?: Record<string, unknown> } | null)?.LEGAL;
+    const rncFase2 = legal?.rnc === 'HABILITADO' || legal?.rnc === 'EN_TRAMITE' ? legal.rnc : null;
+    const actividades = (preparacion?.modulos as Record<string, { datos?: unknown }> | null)?.[
+      'actividades-previas'
+    ]?.datos as { supervision?: unknown } | undefined;
+    const supervision =
+      typeof actividades?.supervision === 'string'
+        ? aTextoPlano(actividades.supervision).trim()
+        : '';
+    return {
+      ...tokens,
+      tipo_soporte_rnc_presentado_cd: rncFase2,
+      fec_vigencia_rnc_fase2_cd:
+        typeof legal?.fechaVigenciaRnc === 'string' ? legal.fechaVigenciaRnc : null,
+      supervision_contrato_cd: supervision || null,
+      num_resolucion_adjudicacion_cd:
+        readjudicacion?.numResolucionDecaimiento ?? resolucion?.numero ?? null,
+      fec_resolucion_adjudicacion_cd: fechaAdjudicacionDirecta
+        ? fechaLarga(fechaAdjudicacionDirecta)
+        : null,
+    };
   }
 }

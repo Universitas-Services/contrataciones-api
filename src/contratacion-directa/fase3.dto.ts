@@ -88,6 +88,11 @@ export class DictamenDirectaDto {
   @IsString()
   @MaxLength(1000)
   justificacionMonto?: string;
+
+  /** Ruta B: estado del RNC verificado al dictaminar. Si no viene, se usa el de la Fase 2. */
+  @IsOptional()
+  @IsIn(['HABILITADO', 'EN_TRAMITE'])
+  rnc?: 'HABILITADO' | 'EN_TRAMITE';
 }
 
 export type TipoDocumentoFase3Directa =
@@ -146,6 +151,11 @@ export class DocumentoFase3DirectaDto {
   @IsString()
   @MaxLength(1500)
   justificacionApartamiento?: string;
+
+  /** Solo en la resolución: fecha de notificación de la adjudicación (ancla de la Fase 4). */
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  fechaNotificacion?: string;
 }
 
 export class AcuseFase3DirectaDto {
@@ -154,6 +164,12 @@ export class AcuseFase3DirectaDto {
 }
 
 export class DesiertoFase3DirectaDto {
+  /** Causal del desierto: 2 (ofertas rechazadas) o 3 (perjuicio al contratante). */
+  @IsOptional()
+  @IsInt()
+  @IsIn([2, 3])
+  causal?: 2 | 3;
+
   @IsString()
   @Matches(/\S/)
   @MaxLength(2000)

@@ -277,7 +277,14 @@ export class DocumentosFase4Service {
     const documento = await this.conArchivo(expedienteId, documentoId);
     return {
       url: documento.urlArchivo,
-      fileName: `${documento.tipoDocumento.toLowerCase()}-v${documento.versionDocumento}.docx`,
+      fileName: [
+        documento.tipoDocumento.toLowerCase(),
+        documento.expediente?.codigoNomenclatura,
+        `v${documento.versionDocumento}`,
+      ]
+        .filter(Boolean)
+        .join('-')
+        .concat('.docx'),
     };
   }
 
@@ -289,6 +296,7 @@ export class DocumentosFase4Service {
         deletedAt: null,
         tipoDocumento: { in: TIPOS_FASE4 },
       },
+      include: { expediente: { select: { codigoNomenclatura: true } } },
     });
     if (!documento) throw new NotFoundException('Documento no encontrado en este expediente');
 

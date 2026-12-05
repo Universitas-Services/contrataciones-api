@@ -64,6 +64,7 @@ interface Invitado {
   razonSocial: string;
   evaluacionId: string;
   prelacion: number | null;
+  recepcion?: unknown;
 }
 interface Preparacion {
   invitados: Invitado[];
@@ -71,8 +72,15 @@ interface Preparacion {
   cerrada: boolean;
 }
 interface Adjudicacion {
-  documentos: Documento[];
-  oferentes: { evaluacionId: string }[];
+  documentos: (Documento & { fechaNotificacion?: string; causal?: number })[];
+  oferentes: {
+    evaluacionId: string;
+    rnc: string | null;
+    gastosAdministrativos: number | null;
+    decaimiento: { decaido: boolean; readjudicado: boolean };
+  }[];
+  fase2CerradaAt: string | null;
+  fase1: { porcentajeFielCumplimiento: number | null; plazoEjecucion: string | null };
   cerradaAt: string | null;
   gates: {
     faseHabilitada: boolean;
@@ -90,13 +98,21 @@ interface Evaluacion {
   desierto: { causal: number } | null;
 }
 interface Formalizacion {
-  oferentes: { evaluacionId: string; estatus: string; fechaNotificacion: string | null }[];
-  gates: { faseHabilitada: boolean };
+  oferentes: {
+    evaluacionId: string;
+    estatus: string;
+    fechaNotificacion: string | null;
+    puedeDeclararDecaimiento: boolean;
+    renglones?: number[];
+  }[];
+  gates: { faseHabilitada: boolean; puedeDeclararDecaimiento: boolean };
   cicloActivo: { acuseSubsiguienteId: string | null } | null;
 }
 interface Contrato {
   clauses: unknown[];
   documentoId: string | null;
+  tokens: Record<string, string | null>;
+  datosDirecta?: { rncHabilitado?: boolean | null };
 }
 
 function archivo(pdf: Uint8Array<ArrayBuffer>, extras: Record<string, string>) {
@@ -147,6 +163,45 @@ async function preparar(
   const cd = `/contratacion-directa/expedientes/${id}`;
   const f4 = `/formalizacion-fase4/expediente/${id}`;
   console.log(`Expediente de prueba ${id} (${codigo})`);
+  if (!escenario) {
+    // Cronograma de CD: sin los mínimos de días hábiles del Concurso Abierto y con sus hitos.
+    const columnas = Object.fromEntries(
+      [
+        'fechaLlamadoParticipar',
+        'fechaInicioDisponibilidadPliego',
+        'fechaFinDisponibilidadPliego',
+        'fechaSolicitudAclaratorias',
+        'fechaRespuestaAclaratorias',
+        'fechaModificacionPliego',
+        'fechaActoRecepcionAperturaSobres',
+        'fechaLimiteEvaluacion',
+        'fechaLimiteAdjudicacion',
+        'fechaLimiteNotificacion',
+        'fechaLimiteGarantias',
+        'fechaLimiteFirmaContrato',
+      ].map((campo) => [campo, '2026-11-09']),
+    );
+    const hitosDirecta = {
+      fecEnvioInvitacionCd: '2026-11-09',
+      fecRecepcionOfertaCd: '2026-11-11',
+      fecLimiteAdjudicacionCd: '2026-11-13',
+      fecLimiteNotificacionCd: '2026-11-16',
+      fecLimiteGarantiasCd: '2026-11-23',
+      fecLimiteFirmaContratoCd: '2026-11-26',
+    };
+    await http(
+      'PUT',
+      `/expedientes/${id}/cronograma`,
+      { ...columnas, hitosDirecta: { ...hitosDirecta, fecRecepcionOfertaCd: '2026-11-08' } },
+      400,
+    );
+    await http('PUT', `/expedientes/${id}/cronograma`, { ...columnas, hitosDirecta });
+    const ficha = await http<{ data: { cronograma: { hitosDirecta: unknown } | null } }>(
+      'GET',
+      `/expedientes/${id}`,
+    );
+    assert.deepEqual(ficha.data.cronograma?.hitosDirecta, hitosDirecta);
+  }
 
   await http('POST', `${cd}/fase-1/documentos/CONDICIONES`, {}, 409);
   const { id: especificaciones } = await http<{ id: string }>(
@@ -185,6 +240,12 @@ async function preparar(
     await http('PUT', `${cd}/fase-1/modulos/${modulo}`, { estado: 'COMPLETADO', datos });
   }
   await http('POST', `${cd}/fase-1/presupuesto`, presupuestoDirecta);
+  // El presupuesto se devuelve sin IVA, con el IVA del 16 % y con el total (MM7).
+  const { presupuesto } = await http<{
+    presupuesto: { subtotal: number; iva: number; total: number };
+  }>('GET', `${cd}/fase-1`);
+  assert.equal(presupuesto.iva, Math.round(presupuesto.subtotal * 16) / 100);
+  assert.equal(presupuesto.total, Math.round((presupuesto.subtotal + presupuesto.iva) * 100) / 100);
   let invitados: Invitado[] = [];
   for (let i = 1; i <= numeroInvitados; i++) {
     ({ invitados } = await http<Preparacion>(
@@ -267,10 +328,25 @@ async function verificarDesiertosFase2(unidadId: string, pdf: Uint8Array<ArrayBu
     );
     const rutaInvitado = (invitado: Invitado) => `${cd}/fase-2/invitados/${invitado.id}`;
     if (causal === 1) {
-      await http('PUT', `${rutaInvitado(invitados[0])}/recepcion`, {
+      // La carta excusa se carga con la Fase 2 abierta y queda en la recepción.
+      const { id: carta } = await http<{ id: string }>(
+        'POST',
+        `${cd}/fase-1/archivos`,
+        archivo(pdf, { uso: 'CARTA_EXCUSA' }),
+      );
+      const declinada = await http<Evaluacion>('PUT', `${rutaInvitado(invitados[0])}/recepcion`, {
         estado: 'DECLINADA',
         motivo: 'El invitado declinó expresamente.',
+        cartaExcusaId: carta,
       });
+      assert.equal(
+        (
+          declinada.invitados.find((i) => i.id === invitados[0].id)?.recepcion as {
+            cartaExcusaId?: string;
+          }
+        )?.cartaExcusaId,
+        carta,
+      );
       await http('PUT', `${rutaInvitado(invitados[1])}/recepcion`, {
         estado: 'NO_RESPONDIO',
         motivo: 'No se registró entrega en el lapso.',
@@ -319,6 +395,14 @@ async function verificarDesiertosFase2(unidadId: string, pdf: Uint8Array<ArrayBu
     assert.equal((await http<Adjudicacion>('GET', `${cd}/fase-3`)).gates.faseHabilitada, false);
     assert.equal((await http<Formalizacion>('GET', f4)).gates.faseHabilitada, false);
     await http('PATCH', `/expedientes/${id}/revertir-desierto`, undefined, 409);
+    // Los documentos del desierto se pueden regenerar con lo guardado.
+    const regenerado = await http<Evaluacion>('POST', `${cd}/fase-2/desierto/regenerar`);
+    assert.deepEqual(regenerado.documentos.map((d) => d.tipo).sort(), [...tipos].sort());
+    assert(
+      regenerado.documentos.every(
+        (d) => d.id !== desierto.documentos.find((a) => a.tipo === d.tipo)?.id,
+      ),
+    );
   }
 }
 
@@ -349,8 +433,13 @@ async function verificarDesiertoFase3(unidadId: string, pdf: Uint8Array<ArrayBuf
   assert.equal(candidato.gates.puedeDeclararDesierto, true);
   assert.equal(candidato.gates.puedeEmitirInforme, false);
   await http('POST', `${cd}/fase-3/cerrar`, undefined, 409);
-  const cierre = await http<Adjudicacion>('POST', `${cd}/fase-3/desierto`, emision);
+  await http('POST', `${cd}/fase-3/desierto`, { ...emision, causal: 1 }, 400);
+  const cierre = await http<Adjudicacion>('POST', `${cd}/fase-3/desierto`, {
+    ...emision,
+    causal: 2,
+  });
   assert(cierre.cerradaAt, 'La declaratoria debe cerrar Fase 3');
+  assert(cierre.documentos.every((d) => d.causal === 2));
   assert.equal(cierre.gates.puedeDeclararDesierto, false);
   assert.deepEqual(
     cierre.documentos.map((d) => d.tipo),
@@ -385,7 +474,23 @@ async function main() {
       },
     ]),
   );
-  const { cd, f4, invitados } = await preparar(unidad.id, pdf);
+  const { id, cd, f4, invitados } = await preparar(unidad.id, pdf);
+  // El ejecutor lee la Unidad Contratante del expediente y su detalle.
+  const ficha = await http<{ data: { unidadContratante: { id: string } | null } }>(
+    'GET',
+    `/expedientes/${id}`,
+  );
+  assert.equal(ficha.data.unidadContratante?.id, unidad.id);
+  await http('GET', `/unidad-contratante/${unidad.id}`);
+  // Un RNC vencido antes de la recepción de la oferta no califica.
+  const rutaPrimero = `${cd}/fase-2/invitados/${invitados[0].id}`;
+  await http('PUT', `${rutaPrimero}/recepcion`, recepcionDirecta(980));
+  await http(
+    'PUT',
+    `${rutaPrimero}/evaluacion/LEGAL`,
+    { ...dictamenesDirecta.LEGAL, fechaVigenciaRnc: '2026-11-01' },
+    400,
+  );
   for (const [indice, invitado] of invitados.entries()) {
     await evaluar(cd, invitado, indice ? 900 : 980, true);
   }
@@ -399,6 +504,9 @@ async function main() {
     [primero, segundo],
     'Prelación por menor precio',
   );
+  assert(estadoF3.fase2CerradaAt);
+  assert.equal(typeof estadoF3.fase1.porcentajeFielCumplimiento, 'number');
+  assert(estadoF3.oferentes.every((o) => typeof o.gastosAdministrativos === 'number'));
   await http('PUT', `${cd}/fase-3/caracter`, { caracter: 'TOTAL' });
   await http('PUT', `${cd}/fase-3/dictamenes/${primero}`, {
     adjudicado: true,
@@ -407,18 +515,35 @@ async function main() {
     manoObraBs: 100,
     cumplimientoTecnico: 'Cumple la ficha técnica',
     capacidadOperativa: 'Existencias y despacho comprobados',
+    rnc: 'EN_TRAMITE',
   });
+  const conRnc = await http<Adjudicacion>('GET', `${cd}/fase-3`);
+  assert.equal(conRnc.oferentes.find((o) => o.evaluacionId === primero)?.rnc, 'EN_TRAMITE');
   await http('POST', `${cd}/fase-3/documentos/informe`, {
     numero: `INF-${marca}`,
     fecha: '2026-11-12',
     analisisPrecios: 'Precio comparado con el estudio de mercado',
     justificacionEmergencia: 'Una unidad indispensable para atender la necesidad documentada',
   });
-  await http('POST', `${cd}/fase-3/documentos/resolucion`, {
+  const resolucion = {
     numero: `RES-${marca}`,
     fecha: '2026-11-13',
     motivacion: 'Se acoge la recomendación tras evaluar el expediente',
+  };
+  await http(
+    'POST',
+    `${cd}/fase-3/documentos/resolucion`,
+    { ...resolucion, fechaNotificacion: '2026-11-12' },
+    400,
+  );
+  const resuelto = await http<Adjudicacion>('POST', `${cd}/fase-3/documentos/resolucion`, {
+    ...resolucion,
+    fechaNotificacion: '2026-11-14',
   });
+  assert.equal(
+    resuelto.documentos.find((d) => d.tipo === 'resolucion')?.fechaNotificacion,
+    '2026-11-14',
+  );
   await http(
     'POST',
     `${cd}/fase-3/documentos/notificacion`,
@@ -477,17 +602,34 @@ async function main() {
     esWord(await http<Buffer>('GET', `${f4}/documentos/${contrato.documentoId}/download`));
   }
 
-  await contratoDe(primero, '2026-11-17');
+  // Precarga: RNC de la Fase 2 (preselecciona SÍ) y supervisión de la Fase 1.
+  const precargaPrimero = await http<Contrato>('GET', `${f4}/contratos/${primero}`);
+  assert.equal(precargaPrimero.tokens.tipo_soporte_rnc_presentado_cd, 'HABILITADO');
+  assert.equal(precargaPrimero.datosDirecta?.rncHabilitado, true);
+  assert('supervision_contrato_cd' in precargaPrimero.tokens);
+  const formalizacion = await http<Formalizacion>('GET', f4);
+  const adjudicado = formalizacion.oferentes.find((o) => o.evaluacionId === primero);
+  assert.equal(adjudicado?.puedeDeclararDecaimiento, true);
+  assert(adjudicado?.renglones?.length, 'Renglones adjudicados en la Fase 3');
   await http('POST', `${f4}/decaimientos`, { infractorEvaluacionId: primero });
   const ciclo = `${f4}/decaimientos/activo`;
   await http('PATCH', `${ciclo}/decision`, { decision: 'SUBSIGUIENTE' });
-  await http('PUT', `${ciclo}/certificado`, {
+  const certificado = {
     fechaNotificacionAdjudicacionIncumplidor: '2026-11-16',
     fechaCertificacionIncumplimiento: '2026-11-18',
     causalDecaimiento: 'RECHAZO EXPRESO',
+    numCertificacionIncumplimiento: `CERT-${marca}`,
     montoReadjudicadoBs: 980,
     plazoEjecucionSubsiguiente: 35,
-  });
+  };
+  // La fecha de notificación del infractor es editable, pero no anterior al acuse.
+  await http(
+    'PUT',
+    `${ciclo}/certificado`,
+    { ...certificado, fechaNotificacionAdjudicacionIncumplidor: '2026-11-15' },
+    400,
+  );
+  await http('PUT', `${ciclo}/certificado`, certificado);
   await http('PUT', `${ciclo}/resolucion`, {
     numResolucionDecaimiento: `RES-DEC-${marca}`,
     fechaResolucionDecaimiento: '2026-11-19',
@@ -509,6 +651,20 @@ async function main() {
   const cerrado = await http<Formalizacion>('POST', `${ciclo}/cerrar`);
   assert(cerrado.oferentes.some((o) => o.evaluacionId === segundo && o.estatus === 'ADJUDICADO'));
   await contratoDe(segundo, '2026-11-25');
+  // Con el contrato generado ya no procede el decaimiento.
+  const contratado = await http<Formalizacion>('GET', f4);
+  assert.equal(
+    contratado.oferentes.find((o) => o.evaluacionId === segundo)?.puedeDeclararDecaimiento,
+    false,
+  );
+  assert.equal(contratado.gates.puedeDeclararDecaimiento, false);
+  await http('POST', `${f4}/decaimientos`, { infractorEvaluacionId: segundo }, 409);
+  // La Fase 3 refleja el decaimiento y la readjudicación.
+  const trasDecaimiento = await http<Adjudicacion>('GET', `${cd}/fase-3`);
+  const decaimientoDe = (evaluacion: string) =>
+    trasDecaimiento.oferentes.find((o) => o.evaluacionId === evaluacion)?.decaimiento;
+  assert.equal(decaimientoDe(primero)?.decaido, true);
+  assert.equal(decaimientoDe(segundo)?.readjudicado, true);
 
   await verificarDesiertosFase2(unidad.id, pdf);
   await verificarDesiertoFase3(unidad.id, pdf);

@@ -11,6 +11,7 @@ import {
   validarModulo,
 } from './contratacion-directa.reglas';
 import PizZip from 'pizzip';
+import { montosDesdeSubtotal } from './documentos/fase1-documentos.mapper';
 
 const modelo = (valorUcauBase: number, comisionId: string | null = null) =>
   ({
@@ -38,6 +39,37 @@ describe('Contratación Directa — reglas de las fases iniciales', () => {
     expect(razonabilidadDirecta(base, monto('1100.01'), 10, 12.5, 30).cumple).toBe(false);
     expect(razonabilidadDirecta(base, monto(850), 10, 12.51, 30).cumple).toBe(false);
     expect(razonabilidadDirecta(base, monto(850), 10, 12.5, 30.01).cumple).toBe(false);
+  });
+
+  it('la razonabilidad compara la oferta con IVA contra el total con IVA (ROC-2026-005)', () => {
+    const presupuesto = montosDesdeSubtotal(8_000_000);
+    expect(presupuesto).toEqual({ subtotal: 8_000_000, iva: 1_280_000, total: 9_280_000 });
+    // Alpha ofertó 9.000.000: por debajo del total con IVA, dentro del margen.
+    expect(razonabilidadDirecta(monto(presupuesto.total), monto(9_000_000), 10, 10, 20)).toEqual({
+      cumple: true,
+      desviacion: -3.02,
+    });
+  });
+
+  it('devuelve los datos de los niveles personalizados de la razonabilidad', () => {
+    const [nivel] = leerCriterios({
+      criterios: [
+        {
+          id: 'flete',
+          nombre: 'Flete',
+          nivel: 'Logística',
+          criterio: 'Costo de flete',
+          parametro: 'Menor a 5 %',
+          dictamen: 'Pasa',
+        },
+      ],
+    });
+    expect(nivel).toMatchObject({
+      nivel: 'Logística',
+      criterio: 'Costo de flete',
+      parametro: 'Menor a 5 %',
+      dictamen: 'Pasa',
+    });
   });
 
   it('valida fechas de calendario y preserva los identificadores de criterios', () => {

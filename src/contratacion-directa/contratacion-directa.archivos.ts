@@ -9,7 +9,8 @@ import { PrismaService } from '../database/prisma.service';
 import type { UsuarioActual } from '../common/types/usuario-actual.type';
 import { ContratacionDirectaAcceso } from './contratacion-directa.acceso';
 import { MIME_DOCX } from './contratacion-directa.documento';
-import type { UsoArchivoDirecta } from './contratacion-directa.reglas';
+import { nombreArchivoUtf8 } from '../compliance/compliance.util';
+import { USOS_ARCHIVO_FASE2, type UsoArchivoDirecta } from './contratacion-directa.reglas';
 
 const MB = 1024 * 1024;
 
@@ -63,11 +64,14 @@ export class ContratacionDirectaArchivos {
       CONFLICTO: ['application/pdf', 'image/jpeg', 'image/png', MIME_DOCX],
       RECAUDO: ['application/pdf', 'application/msword', MIME_DOCX],
       RNC: ['application/pdf', 'image/jpeg', 'image/png', MIME_DOCX],
+      CARTA_EXCUSA: ['application/pdf', 'image/jpeg', 'image/png', MIME_DOCX],
     };
     const mimeType = tipoArchivo(archivo.buffer);
     if (!mimeType || !formatos[uso].includes(mimeType))
       throw new BadRequestException('El tipo de archivo no está permitido');
-    const nombre = archivo.originalname
+    const nombre = nombreArchivoUtf8(archivo.originalname)
+      // Quita caracteres de control y separadores de ruta del nombre.
+      // eslint-disable-next-line no-control-regex
       .replace(/[\x00-\x1f\x7f/\\]/g, '')
       .trim()
       .slice(0, 240);
@@ -79,7 +83,7 @@ export class ContratacionDirectaArchivos {
         );
       }
       const estado = await db.contratacionDirecta.findUnique({ where: { expedienteId } });
-      if (uso === 'RNC') {
+      if (USOS_ARCHIVO_FASE2.includes(uso)) {
         if (!estado?.fase1CerradaAt || estado.fase2CerradaAt)
           throw new ConflictException('La Fase 2 no está abierta');
       } else if (estado?.fase1CerradaAt) {

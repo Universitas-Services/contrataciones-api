@@ -50,7 +50,10 @@ export const USOS_ARCHIVO = [
   'CONFLICTO',
   'RECAUDO',
   'RNC',
+  'CARTA_EXCUSA',
 ] as const;
+/** Archivos que se cargan durante la Fase 2 (recepción y evaluación), no en la preparación. */
+export const USOS_ARCHIVO_FASE2: readonly UsoArchivoDirecta[] = ['RNC', 'CARTA_EXCUSA'];
 export type UsoArchivoDirecta = (typeof USOS_ARCHIVO)[number];
 
 const UMBRALES = { BIENES: 5_000, SERVICIOS: 10_000, OBRAS: 20_000 } as const;
@@ -157,6 +160,11 @@ type Criterio = {
   soporteId?: string;
   modeloId?: string;
   modeloEjemploId?: string;
+  /** Niveles personalizados de la razonabilidad económica (documentación de CD, MM11). */
+  nivel?: string;
+  criterio?: string;
+  parametro?: string;
+  dictamen?: string;
 };
 export function leerCriterios(datos: DatosDirecta): Criterio[] {
   if (!Array.isArray(datos.criterios) || datos.criterios.length > 150) {
@@ -183,6 +191,10 @@ export function leerCriterios(datos: DatosDirecta): Criterio[] {
       soporteId:
         textoOpcional(criterio, 'soporteId', 64) ?? textoOpcional(criterio, 'modeloId', 64),
       modeloEjemploId: textoOpcional(criterio, 'modeloEjemploId', 64),
+      nivel: textoOpcional(criterio, 'nivel', 100),
+      criterio: textoOpcional(criterio, 'criterio', 500),
+      parametro: textoOpcional(criterio, 'parametro', 500),
+      dictamen: textoOpcional(criterio, 'dictamen', 50),
     };
   });
 }
@@ -343,18 +355,25 @@ export async function validarModulo(
       const fin = fecha(datos, 'finAclaratorias');
       const modificaciones = fecha(datos, 'fechaLimiteModificaciones');
       const cierre = fecha(datos, 'fechaCierreOfertas');
-      if (
-        acta <= autorizacion ||
-        fecha(datos, 'fechaVerificacionRnc') > acta ||
-        inicio < acta ||
-        fin < inicio ||
-        modificaciones < fin ||
-        cierre <= modificaciones
-      ) {
-        throw new BadRequestException(
-          'Revise la secuencia de autorización, acta, verificación RNC, aclaratorias, modificaciones y cierre',
-        );
-      }
+      // Un mensaje por regla, con el campo que la incumple.
+      const reglas: [boolean, string][] = [
+        [acta <= autorizacion, 'fechaActa debe ser posterior a la fecha del Punto de Cuenta'],
+        [
+          fecha(datos, 'fechaVerificacionRnc') > acta,
+          'fechaVerificacionRnc no puede ser posterior a fechaActa',
+        ],
+        [inicio < acta, 'inicioAclaratorias no puede ser anterior a fechaActa'],
+        [fin < inicio, 'finAclaratorias no puede ser anterior a inicioAclaratorias'],
+        [modificaciones < fin, 'fechaLimiteModificaciones no puede ser anterior a finAclaratorias'],
+        [
+          cierre <= modificaciones,
+          'fechaCierreOfertas debe ser posterior a fechaLimiteModificaciones',
+        ],
+      ];
+      const incumplida = reglas.find(([falla]) => falla);
+      if (incumplida) throw new BadRequestException(incumplida[1]);
+      // La suscripción del acta es fecha y hora; la hora es opcional en expedientes anteriores.
+      if (datos.horaActa != null && datos.horaActa !== '') hora(datos, 'horaActa');
       hora(datos, 'horaCierreOfertas');
       texto(datos, 'funcionario');
       texto(datos, 'lugarRecepcion');

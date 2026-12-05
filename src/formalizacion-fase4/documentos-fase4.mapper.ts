@@ -8,6 +8,7 @@ import {
   montoFielCumplimiento,
 } from './tokens-contrato.resolver';
 import type { ClausulaContrato } from './types/fase4.types';
+import { textoCausalDecaimiento } from './dto/decaimiento.dto';
 
 /**
  * Datos que reciben las plantillas `.docx` de la Fase 4.
@@ -47,6 +48,7 @@ export interface EntradaDocumentoCiclo {
     caracterSnapshot: string;
     decision: string | null;
     causalDecaimiento: string | null;
+    numCertificacionIncumplimiento?: string | null;
     fechaNotificacionAdjudicacionIncumplidor: Date | null;
     fechaCertificacionIncumplimiento: Date | null;
     fechaVencimientoGarantias: Date | null;
@@ -208,6 +210,8 @@ export function mapDatosCiclo({
     // Ciclo
     numero_ciclo_au_au: texto(ciclo.numeroCiclo),
     causal_decaimiento_au_au: texto(ciclo.causalDecaimiento),
+    causal_especifica_decaimiento_cd: texto(textoCausalDecaimiento(ciclo.causalDecaimiento)),
+    num_certificacion_incumplimiento_cd: texto(ciclo.numCertificacionIncumplimiento),
     fecha_notificacion_adjudicacion_incumplidor_au_au: fecha(
       ciclo.fechaNotificacionAdjudicacionIncumplidor,
     ),

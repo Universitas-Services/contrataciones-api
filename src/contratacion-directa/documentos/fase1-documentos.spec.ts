@@ -1,6 +1,8 @@
 import PizZip from 'pizzip';
 import { renderizarPlantillaDirecta, SIN_DATO } from './plantilla-directa';
 import {
+  cedula,
+  designacion,
   datosActaInicio,
   datosActividadesPrevias,
   datosCondiciones,
@@ -35,7 +37,124 @@ function generar(variante: 'bienes' | 'obras', plantilla: string, filas = false)
   return parrafos(renderizarPlantillaDirecta(plantilla, mapper(ctx), { quitarFilasVacias: filas }));
 }
 
+const texto = (plantilla: string, datos: Record<string, unknown>) =>
+  parrafos(renderizarPlantillaDirecta(plantilla, datos)).join('\n');
+
 describe('Documentos de la Fase 1 de Contratación Directa', () => {
+  describe('ajustes del recorrido del 05/12', () => {
+    it('la cédula sale con su prefijo una sola vez', () => {
+      expect(cedula('V-13.456.789')).toBe('V-13.456.789');
+      expect(cedula('E-1.234')).toBe('E-1.234');
+      expect(cedula('13.456.789')).toBe('V-13.456.789');
+      expect(cedula('')).toBe(SIN_DATO);
+      for (const [plantilla, mapper] of DOCUMENTOS) {
+        expect(texto(plantilla, mapper(contextoFase1('obras')))).not.toMatch(/V-\s*V-/);
+      }
+    });
+
+    it('la designación no repite la frase de la plantilla', () => {
+      expect(designacion('Proclamado según Acta del CNE N° 2021-11-21')).toBe(
+        'Acta del CNE N° 2021-11-21',
+      );
+      expect(designacion('Designado(a) según Resolución 12')).toBe('Resolución 12');
+      expect(designacion('Resolución 12')).toBe('Resolución 12');
+      const ctx = contextoFase1('bienes');
+      ctx.autoridad!.datosDesignacionAutoridad = 'Proclamado según Acta del CNE N° 1';
+      const pc = texto('cd-punto-cuenta.docx', datosPuntoCuenta(ctx));
+      expect(pc).toContain('Designado(a) según Acta del CNE N° 1');
+      expect(pc).not.toContain('según Proclamado');
+    });
+
+    it('el Anexo IV nombra las siglas y el órgano de adscripción solo si existe', () => {
+      const ctx = contextoFase1('bienes');
+      ctx.ente.siglas = 'ALCP';
+      const con = texto('cd-condiciones.docx', datosCondiciones(ctx));
+      expect(con).toContain('se denominará (ALCP), ente adscrito a Gobernación, representado');
+      expect(con).toContain('MODELO DE CONTRATO');
+      expect(con).not.toContain('CONTRATO MARCO');
+
+      ctx.ente.organoAdscripcion = null;
+      const sin = texto('cd-condiciones.docx', datosCondiciones(ctx));
+      expect(sin).toContain('se denominará (ALCP), representado');
+      expect(sin).not.toContain('ente adscrito');
+    });
+
+    it('la invitación expresa el presupuesto con IVA en UCAU y deja el acuse para la firma', () => {
+      const ctx = contextoFase1();
+      const inv = texto('cd-invitacion.docx', datosInvitacion(ctx, ctx.invitados[0]));
+      // 3.485,80 Bs. entre 40 Bs. por UCAU
+      expect(inv).toContain('Bs. 3.485,80 (Equivalente a 87,15 UCAU)');
+      expect(inv).toContain('Fecha: ____/____/________ Hora:');
+    });
+
+    it('el Requerimiento muestra el valor en Bs. de la UCAU', () => {
+      const ap = generar('bienes', 'cd-actividades-previas.docx', true).join('\n');
+      expect(ap).toMatch(/\(UCAU\):\s+40,00 Bs\./);
+    });
+
+    it('el acta lleva la hora de suscripción y la justificación de cada proveedor', () => {
+      const ctx = contextoFase1();
+      ctx.modulos['acta-inicio-invitacion']!.datos.horaActa = '14:30';
+      const acta = texto('cd-acta-inicio.docx', datosActaInicio(ctx));
+      expect(acta).toContain(
+        'a los 15 días del mes de noviembre del año 2026, siendo las 02:30 p. m.,',
+      );
+      expect(acta).toContain('Justificación de la Selección: Entrega inmediata.');
+    });
+
+    it('las Condiciones usan el margen de desviación del expediente', () => {
+      const ctx = contextoFase1();
+      ctx.modulos['razonabilidad-economica']!.datos.margenDesviacion = 15;
+      const cond = texto('cd-condiciones.docx', datosCondiciones(ctx));
+      expect(cond).toContain('≤ 15% de desviación');
+      expect(cond).toContain('entre 1% y 15% por encima');
+      expect(cond).not.toContain('≤ 10%');
+    });
+
+    it('los textos con formato salen como texto con sus párrafos', () => {
+      const ctx = contextoFase1();
+      ctx.modulos['actividades-previas']!.datos.hechos = '<p>Primero <b>A</b>.</p><p>Luego B.</p>';
+      expect(datosActaInicio(ctx).hechos_causal_cd).toBe('Primero A.\nLuego B.');
+    });
+
+    it('reconoce los criterios por el id del frontend y no por el nombre de un personalizado', () => {
+      const ctx = contextoFase1();
+      ctx.modulos['calificacion-legal']!.datos.criterios = [
+        { id: 'carta', nombre: 'Carta', activo: true },
+        { id: 'lugar', nombre: 'Visita', activo: true },
+      ];
+      ctx.modulos['calificacion-tecnica']!.datos.criterios = [
+        { id: 'experiencia', nombre: 'Experiencia', activo: true },
+        {
+          id: '0b6f1c1e-1111-4a2b-9c3d-123456789abc',
+          nombre: 'Capacidad de experiencia adicional',
+          activo: true,
+        },
+      ];
+      const datos = datosCondiciones(ctx);
+      expect(datos.mod_carta_manifestacion_voluntad_cd).toBe(true);
+      expect(datos.mod_declaracion_conocimiento_lugar_cd).toBe(true);
+      expect(datos.experiencia_comprobada_cd).toBe(true);
+      expect(datos.capacidad_operativa_cd).toBe(false);
+      expect(datos.otro_criterio_calif_tecn_cd).toHaveLength(1);
+    });
+
+    it('las cláusulas con marcas _cd se llenan igual que las _au_au', () => {
+      const ctx = contextoFase1();
+      ctx.modulos['modelo-contrato']!.datos.clauses = [
+        {
+          order: 1,
+          titulo: 'Objeto',
+          cuerpoHtml:
+            '<p>Objeto: {desc_objeto_contratacion_cd} N° {cod_nomenclatura_proceso_cd}.</p>',
+        },
+      ];
+      expect(datosCondiciones(ctx).clausulas_custom_cd[0].cuerpo_clausula_custom_cd).toBe(
+        'Objeto: Adquisición de equipos de laboratorio N° CD-ALC-001-2026.',
+      );
+    });
+  });
+
   describe.each(['bienes', 'obras'] as const)('escenario %s', (variante) => {
     it.each(DOCUMENTOS.map(([p, , f]) => [p, f]))(
       '%s se llena sin marcas ni datos mal convertidos',

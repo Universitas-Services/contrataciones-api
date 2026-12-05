@@ -42,7 +42,7 @@ export class UnidadContratanteController {
   }
 
   @Get()
-  @Roles('ADMIN_ENTE', 'UNIVERSITAS', 'SUPERVISOR', 'VISUALIZADOR')
+  @Roles('ADMIN_ENTE', 'UNIVERSITAS', 'SUPERVISOR', 'VISUALIZADOR', 'EJECUTOR')
   @ApiOperation({
     summary: 'Listar Unidades Contratantes',
     description: 'Obtiene el listado de unidades contratantes del Ente.',
@@ -54,7 +54,7 @@ export class UnidadContratanteController {
   }
 
   @Get(':id')
-  @Roles('ADMIN_ENTE', 'UNIVERSITAS', 'SUPERVISOR', 'VISUALIZADOR')
+  @Roles('ADMIN_ENTE', 'UNIVERSITAS', 'SUPERVISOR', 'VISUALIZADOR', 'EJECUTOR')
   @ApiOperation({
     summary: 'Obtener Unidad Contratante',
     description: 'Obtiene detalles de una unidad específica.',

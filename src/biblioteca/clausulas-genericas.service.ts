@@ -1,4 +1,4 @@
-import { pildorasAMarcas } from '../formalizacion-fase4/pildoras.util';
+import { marcasDeDirecta, pildorasAMarcas } from '../formalizacion-fase4/pildoras.util';
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { type ModalidadCatalogoContratacion, Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
@@ -94,7 +94,12 @@ export class ClausulasGenericasService {
     ]);
 
     return {
-      data: data.map((c) => this.formatear(c)),
+      data: data.map((c) => {
+        const clausula = this.formatear(c);
+        return modalidad === 'CONTRATACION_DIRECTA'
+          ? { ...clausula, cuerpo: marcasDeDirecta(clausula.cuerpo) }
+          : clausula;
+      }),
       meta: { total, page, lastPage: Math.ceil(total / limit) },
     };
   }

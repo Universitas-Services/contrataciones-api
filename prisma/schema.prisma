@@ -713,6 +713,8 @@ model CronogramaExpediente {
   alertas                          AlertaCronograma[]
   tieneConflictoFestivo            Boolean                @default(false) @map("ind_tiene_conflicto_festivo")
   fechaVerificacionRecaudos        DateTime?              @map("fec_verificacion_recaudos")
+  /// Hitos propios del cronograma de Contratación Directa (fecEnvioInvitacionCd, …; AAAA-MM-DD)
+  hitosDirecta                     Json?                  @map("hitos_directa_cd")
 
   @@index([expedienteId])
   @@map("tb_cronograma_expediente")
@@ -1646,6 +1648,7 @@ model DecaimientoFase4 {
   subsiguienteEvaluacionId String?              @map("id_evaluacion_subsiguiente_au_au")
 
   // ── Paso 1: certificado de incumplimiento ──────────────────────────
+  numCertificacionIncumplimiento           String?   @map("num_certificacion_incumplimiento_cd") @db.VarChar(50)
   causalDecaimiento                        String?   @map("causal_decaimiento_au_au") @db.VarChar(255)
   fechaNotificacionAdjudicacionIncumplidor DateTime? @map("fecha_notificacion_adjudicacion_incumplidor_au_au")
   fechaCertificacionIncumplimiento         DateTime? @map("fecha_certificacion_incumplimiento_au_au")

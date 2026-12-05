@@ -98,7 +98,10 @@ export class DocumentosEjemploController {
         codigo: { type: 'string', example: 'documento-01' },
         descripcion: { type: 'string' },
         orden: { type: 'integer', example: 1 },
-        modalidad: { type: 'string', enum: ['GENERAL', 'CONCURSO_ABIERTO', 'CONTRATACION_DIRECTA'] },
+        modalidad: {
+          type: 'string',
+          enum: ['GENERAL', 'CONCURSO_ABIERTO', 'CONTRATACION_DIRECTA'],
+        },
         file: { type: 'string', format: 'binary' },
       },
     },
