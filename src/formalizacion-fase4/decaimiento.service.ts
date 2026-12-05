@@ -103,6 +103,11 @@ export class DecaimientoService {
         'Solo decae la adjudicación de un oferente con adjudicación vigente.',
       );
     }
+    if (!infractor.puedeDeclararDecaimiento) {
+      throw new ConflictException(
+        'El contrato de este oferente ya fue generado: corresponde la rescisión, no el decaimiento.',
+      );
+    }
 
     const ultimo = await this.prisma.decaimientoFase4.findFirst({
       where: { expedienteId },
@@ -172,7 +177,7 @@ export class DecaimientoService {
     // analista sabe si alguna oferta cubre los renglones liberados.
     if (
       dto.decision === 'DESIERTO' &&
-      (ciclo.caracterSnapshot === 'TOTAL' || expediente.esDirecta) &&
+      ciclo.caracterSnapshot === 'TOTAL' &&
       candidatosSubsiguientes.length > 0
     ) {
       throw new BadRequestException(
@@ -213,9 +218,13 @@ export class DecaimientoService {
       const fechaRegistrada = estado.oferentes.find(
         (o) => o.evaluacionId === ciclo.infractorEvaluacionId,
       )?.fechaNotificacion;
-      if (!fechaRegistrada || fechaRegistrada.getTime() !== fechaNotificacion.getTime()) {
+      // Viene precargada con la del acuse y es editable, pero no puede ser anterior a ella.
+      if (!fechaRegistrada) {
+        throw new BadRequestException('Registre el acuse de la notificación de adjudicación.');
+      }
+      if (fechaNotificacion < fechaRegistrada) {
         throw new BadRequestException(
-          'Use la fecha efectiva registrada en el acuse de adjudicación.',
+          'fechaNotificacionAdjudicacionIncumplidor: no puede ser anterior a la fecha efectiva del acuse de adjudicación.',
         );
       }
     }
@@ -308,6 +317,7 @@ export class DecaimientoService {
         data: {
           fechaNotificacionAdjudicacionIncumplidor: fechaNotificacion,
           fechaCertificacionIncumplimiento: fechaCertificacion,
+          numCertificacionIncumplimiento: dto.numCertificacionIncumplimiento?.trim() || null,
           causalDecaimiento: dto.causalDecaimiento,
           ...vencimientos,
           subsiguienteEvaluacionId: ciclo.decision === 'SUBSIGUIENTE' ? subsiguienteId : null,

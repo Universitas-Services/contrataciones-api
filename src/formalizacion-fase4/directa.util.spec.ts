@@ -12,6 +12,7 @@ import { FormalizacionFase4Service } from './formalizacion-fase4.service';
 import type { OferenteFase4 } from './types/fase4.types';
 import { condicionesDe } from './bloques-contrato';
 import { montoFielCumplimiento } from './tokens-contrato.resolver';
+import { textoCausalDecaimiento } from './dto/decaimiento.dto';
 
 const notificacion = fechaDirecta('2026-11-16');
 const datos = {
@@ -122,5 +123,18 @@ describe('Formalización de Contratación Directa', () => {
     expect(xml).toContain('Desde la firma');
     expect(xml).toContain('Registro 33 &amp; 34');
     expect(xml).not.toContain('[EVENTO]');
+  });
+});
+
+describe('Contratación Directa — causal del decaimiento', () => {
+  it('imprime el texto del documento y no el valor interno', () => {
+    expect(textoCausalDecaimiento('RNC NO HABILITADO')).toContain(
+      'Registro Nacional de Contratistas (RNC) para el momento de la firma',
+    );
+    expect(textoCausalDecaimiento('INFORMACIÓN FALSA')).toBe(
+      textoCausalDecaimiento('RNC NO HABILITADO'),
+    );
+    expect(textoCausalDecaimiento('RECHAZO EXPRESO')).toMatch(/^la manifestación expresa/);
+    expect(textoCausalDecaimiento(null)).toBeNull();
   });
 });

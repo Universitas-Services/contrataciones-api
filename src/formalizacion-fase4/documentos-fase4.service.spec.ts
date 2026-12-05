@@ -184,17 +184,18 @@ describe('DocumentosFase4Service — preview y descarga', () => {
     await expect(servicio.descarga('exp-1', 'doc-1')).rejects.toBeInstanceOf(ConflictException);
   });
 
-  it('el nombre del archivo lleva el tipo y la versión', async () => {
+  it('el nombre del archivo lleva el tipo, el código del expediente y la versión', async () => {
     const { servicio, prisma } = crear();
     prisma.documentoGenerado.findFirst.mockResolvedValue({
       id: 'doc-1',
       urlArchivo: 'https://archivo',
       tipoDocumento: 'CONTRATO',
       versionDocumento: 2,
+      expediente: { codigoNomenclatura: 'CD-2026-005' },
     });
     await expect(servicio.descarga('exp-1', 'doc-1')).resolves.toEqual({
       url: 'https://archivo',
-      fileName: 'contrato-v2.docx',
+      fileName: 'contrato-CD-2026-005-v2.docx',
     });
   });
 });

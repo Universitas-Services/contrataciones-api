@@ -8,6 +8,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  MaxLength,
   Min,
 } from 'class-validator';
 
@@ -19,6 +20,26 @@ export const CAUSALES_DECAIMIENTO = [
   'INFORMACIÓN FALSA',
   'RNC NO HABILITADO',
 ] as const;
+
+/** Texto de cada causal según el documento de Contratación Directa (p. 242-243). */
+export const TEXTO_CAUSAL_DECAIMIENTO: Record<(typeof CAUSALES_DECAIMIENTO)[number], string> = {
+  'NO CONSIGNÓ GARANTÍAS':
+    'la no consignación de las Garantías Contractuales exigidas dentro del plazo perentorio de cinco (05) días hábiles ni la comparecencia a la suscripción del contrato',
+  'NO FIRMÓ CONTRATO':
+    'la negativa o incomparecencia injustificada a suscribir el contrato definitivo dentro del plazo máximo de ocho (08) días hábiles',
+  'RECHAZO EXPRESO':
+    'la manifestación expresa de desistimiento o no sostenimiento de la oferta presentada',
+  'INFORMACIÓN FALSA':
+    'el suministro de información falsa o falta de habilitación vigente ante el Registro Nacional de Contratistas (RNC) para el momento de la firma',
+  'RNC NO HABILITADO':
+    'el suministro de información falsa o falta de habilitación vigente ante el Registro Nacional de Contratistas (RNC) para el momento de la firma',
+};
+
+export function textoCausalDecaimiento(causal: string | null | undefined) {
+  return causal
+    ? (TEXTO_CAUSAL_DECAIMIENTO[causal as (typeof CAUSALES_DECAIMIENTO)[number]] ?? causal)
+    : null;
+}
 
 /** Modalidades degradadas del Art. 114 LCP. */
 export const MODALIDADES_DEGRADADAS = [
@@ -54,6 +75,12 @@ export class CertificadoIncumplimientoDto {
   @ApiProperty({ enum: CAUSALES_DECAIMIENTO })
   @IsEnum(CAUSALES_DECAIMIENTO)
   causalDecaimiento!: (typeof CAUSALES_DECAIMIENTO)[number];
+
+  @ApiPropertyOptional({ description: 'Número de la certificación de incumplimiento' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  numCertificacionIncumplimiento?: string;
 
   // ── SUBSIGUIENTE ────────────────────────────────────────────────────
   @ApiPropertyOptional({

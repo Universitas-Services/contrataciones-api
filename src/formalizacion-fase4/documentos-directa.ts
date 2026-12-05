@@ -14,7 +14,9 @@ const TITULOS: Partial<Record<TipoDocumento, string>> = {
 function firma(datos: Record<string, unknown>) {
   const titular = datos.nom_completo_autoridad || datos.nom_completo_delegado;
   const cargo = datos.cargo_oficial_autoridad || datos.cargo_oficial_delegado;
-  return [String(titular || '____________________'), String(cargo || '____________________')];
+  const linea = (valor: unknown) =>
+    typeof valor === 'string' && valor ? valor : '____________________';
+  return [linea(titular), linea(cargo)];
 }
 
 export function crearCicloDirectaDocx(
@@ -39,14 +41,14 @@ export function crearCicloDirectaDocx(
       lineas: [
         `${m.nombre_infractor_au_au} · RIF ${m.rif_infractor_au_au}`,
         `Notificación efectiva: ${m.fecha_notificacion_adjudicacion_incumplidor_au_au}`,
-        `Causal: ${m.causal_decaimiento_au_au}`,
+        `Causal: ${m.causal_especifica_decaimiento_cd}`,
       ],
     },
   ];
   const certificado = {
     titulo: 'Verificación por la Unidad Contratante',
     lineas: [
-      `Certificación registrada el ${m.fecha_certificacion_incumplimiento_au_au}.`,
+      `Certificación N° ${m.num_certificacion_incumplimiento_cd} de fecha ${m.fecha_certificacion_incumplimiento_au_au}.`,
       `Vencimiento de garantías: ${m.fecha_vencimiento_garantias_au_au}`,
       `Vencimiento de firma: ${m.fecha_vencimiento_firma_contrato_au_au}`,
     ],
