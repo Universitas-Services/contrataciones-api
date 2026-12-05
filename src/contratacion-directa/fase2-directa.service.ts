@@ -7,6 +7,7 @@ import {
 import { Prisma, type ContratacionDirectaInvitado } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import type { UsuarioActual } from '../common/types/usuario-actual.type';
+import { formatToDDMMYYYY } from '../common/utils/date-formatter.util';
 import { ContratacionDirectaAcceso, type ExpedienteDirecta } from './contratacion-directa.acceso';
 import {
   crearDocxDirecta,
@@ -32,6 +33,7 @@ import {
   type EvaluacionDirecta,
   type ModulosDirecta,
 } from './contratacion-directa.reglas';
+import { montosDesdeSubtotal } from './documentos/fase1-documentos.mapper';
 
 const POSICIONES = [
   'Primera',
@@ -99,7 +101,8 @@ export class Fase2DirectaService {
         _sum: { totalItem: true },
       }),
       db.contratacionDirectaDocumento.findMany({
-        where: { expedienteId, tipo: { in: [...DOCUMENTOS_DESIERTO] } },
+        // Solo la versión vigente de cada documento: al regenerar, la anterior queda desactualizada.
+        where: { expedienteId, tipo: { in: [...DOCUMENTOS_DESIERTO] }, estaDesactualizado: false },
         select: documentoDirectaSelect,
         orderBy: { fechaGeneracion: 'asc' },
       }),
@@ -118,6 +121,8 @@ export class Fase2DirectaService {
     const huboOferta = invitados.some((i) => i.estadoRecepcion === 'RECIBIDA');
     const criterios = criteriosEvaluacion(modulos);
     const legal = modulos['calificacion-legal']?.datos ?? {};
+    // La oferta se registra con IVA, así que se compara contra el total con IVA (MM7).
+    const presupuesto = montosDesdeSubtotal(Number(total._sum.totalItem ?? 0));
     return {
       invitados,
       documentos,
@@ -127,7 +132,8 @@ export class Fase2DirectaService {
       criterios,
       permiteDeclaracionRnc: legal.permiteDeclaracionRnc === true,
       permiteDeclaracionRif: legal.permiteDeclaracionRif === true,
-      presupuestoBase: Number(total._sum.totalItem ?? 0),
+      presupuesto,
+      presupuestoBase: presupuesto.total,
       margenDesviacion: Number(modulos['razonabilidad-economica']?.datos.margenDesviacion ?? 0),
       puedeDeclararDesierto: puedeModificar,
       causalSugerida: procesados && !hayCalificados ? (huboOferta ? 2 : 1) : null,
@@ -151,7 +157,7 @@ export class Fase2DirectaService {
       const recepcion =
         estadoRecepcion === 'RECIBIDA'
           ? await this.recepcionRecibida(db, expediente, config, invitado, datos)
-          : { motivo: texto(datos, 'motivo') };
+          : await this.recepcionSinOferta(db, expedienteId, estadoRecepcion, datos);
       const nativos =
         estadoRecepcion === 'RECIBIDA'
           ? await this.sincronizarOferta(db, invitado, recepcion, user.id)
@@ -225,10 +231,24 @@ export class Fase2DirectaService {
         respuestas: respuestas as Prisma.InputJsonObject,
       };
       if (observaciones) etapaDatos.observaciones = observaciones;
+      const porCriterio = this.observacionesCriterio(datos, permitidos);
+      if (porCriterio) etapaDatos.observacionesCriterio = porCriterio;
       let cumple = !Object.values(respuestas).includes(false);
       if (etapa === 'LEGAL') {
         if (datos.rnc != null) etapaDatos.rnc = opcion(datos, 'rnc', ['HABILITADO', 'EN_TRAMITE']);
         if (datos.fechaVigenciaRnc) etapaDatos.fechaVigenciaRnc = fecha(datos, 'fechaVigenciaRnc');
+        // El RNC tiene que estar vigente al recibir la oferta.
+        const recibida = objeto(invitado.recepcion).fecha;
+        if (
+          etapaDatos.rnc === 'HABILITADO' &&
+          typeof etapaDatos.fechaVigenciaRnc === 'string' &&
+          typeof recibida === 'string' &&
+          etapaDatos.fechaVigenciaRnc < recibida
+        ) {
+          throw new BadRequestException(
+            'fechaVigenciaRnc: el RNC estaba vencido a la fecha de recepción de la oferta',
+          );
+        }
         if (datos.rncSoporteId)
           etapaDatos.rncSoporteId = await exigirArchivo(
             db,
@@ -237,9 +257,14 @@ export class Fase2DirectaService {
             'rncSoporteId',
             'RNC',
           );
-        if (!borrador && cumple && (!etapaDatos.rnc || !etapaDatos.fechaVigenciaRnc)) {
+        // En trámite se califica con declaración jurada: no hay fecha de vencimiento (Art. 48 LCP).
+        if (
+          !borrador &&
+          cumple &&
+          (!etapaDatos.rnc || (etapaDatos.rnc === 'HABILITADO' && !etapaDatos.fechaVigenciaRnc))
+        ) {
           throw new BadRequestException(
-            'Indique el estado del RNC y la fecha de su documento o declaración',
+            'Indique el estado del RNC y, si está habilitado, la fecha de vigencia del certificado',
           );
         }
         if (
@@ -270,7 +295,8 @@ export class Fase2DirectaService {
           );
           etapaDatos.desviacion = desviacion;
           cumple = cumple && cumpleRazonabilidad;
-          if (cumple && (!justificacion || justificacion.length < 10)) {
+          // Solo se justifica cuando la oferta supera el presupuesto (dictamen ACEPTABLE).
+          if (cumple && desviacion > 0 && (!justificacion || justificacion.length < 10)) {
             throw new BadRequestException(
               'Justifique la aceptación económica con al menos 10 caracteres',
             );
@@ -367,64 +393,11 @@ export class Fase2DirectaService {
           'Las fechas deben respetar la secuencia informe, resolución, notificación',
         );
       }
-      const ente = await db.entePublico.findUnique({
-        where: { id: expediente.enteId },
-        select: { nombre: true, ciudad: true, rif: true },
+      await this.generarDocumentosDesierto(db, expediente, estado.invitados, user.id, {
+        causal,
+        justificacion,
+        ...hitos,
       });
-      const base = [
-        {
-          titulo: ente?.nombre ?? 'Ente contratante',
-          lineas: [
-            `RIF: ${ente?.rif ?? ''} · ${ente?.ciudad ?? ''}`,
-            `Expediente: ${expediente.codigoNomenclatura}`,
-            `Objeto: ${expediente.descripcionObjeto}`,
-          ],
-        },
-        {
-          titulo: 'Causal y motivación',
-          lineas: [`Causal ${causal}: ${CAUSAS[causal - 1]}`, justificacion],
-        },
-        {
-          titulo: 'Resultado de los invitados',
-          lineas: estado.invitados.map((i) => {
-            const dictamen = Object.values(dictamenes(i)).find((v) => v.resultado === 'NO_CUMPLE');
-            const motivo = objeto(i.recepcion).motivo ?? dictamen?.observaciones;
-            return `${i.razonSocial} (${i.rif}): ${i.estadoRecepcion} / ${i.resultado}${motivo ? ` · ${String(motivo)}` : ''}`;
-          }),
-        },
-      ];
-      const documentos = [
-        {
-          tipo: DOCUMENTOS_DESIERTO[0],
-          titulo: 'Informe de recomendación de declaratoria de desierto',
-          hito: hitos.informe,
-        },
-        {
-          tipo: DOCUMENTOS_DESIERTO[1],
-          titulo: 'Resolución motivada de declaratoria de desierto',
-          hito: hitos.resolucion,
-        },
-        {
-          tipo: DOCUMENTOS_DESIERTO[2],
-          titulo: 'Oficio de notificación de fin del procedimiento',
-          hito: hitos.notificacion,
-        },
-      ];
-      for (const { tipo, titulo, hito } of documentos) {
-        await guardarDocumentoDirecta(db, {
-          expedienteId,
-          tipo,
-          nombre: `${tipo.toLowerCase()}-${expediente.codigoNomenclatura}.docx`,
-          createdBy: user.id,
-          contenido: crearDocxDirecta(titulo, [
-            {
-              titulo: 'Identificación del documento',
-              lineas: [`Número: ${hito.numero}`, `Fecha: ${hito.fecha}`],
-            },
-            ...base,
-          ]),
-        });
-      }
       await db.contratacionDirecta.update({
         where: { expedienteId },
         data: {
@@ -445,6 +418,146 @@ export class Fase2DirectaService {
       });
       return this.leerEstado(db, expediente);
     });
+  }
+
+  /** Declinada o sin respuesta: el motivo y, si la hay, la carta excusa (documentación, p. 105). */
+  private async recepcionSinOferta(
+    db: Prisma.TransactionClient,
+    expedienteId: string,
+    estado: string,
+    datos: DatosDirecta,
+  ) {
+    const recepcion: Record<string, string> = { motivo: texto(datos, 'motivo') };
+    if (estado === 'DECLINADA' && datos.cartaExcusaId) {
+      recepcion.cartaExcusaId = await exigirArchivo(
+        db,
+        expedienteId,
+        datos,
+        'cartaExcusaId',
+        'CARTA_EXCUSA',
+      );
+    }
+    return recepcion;
+  }
+
+  /** Observación de cada criterio respondido, hasta 500 caracteres (documentación, p. 107-114). */
+  private observacionesCriterio(datos: DatosDirecta, permitidos: Set<string>) {
+    if (datos.observacionesCriterio == null) return undefined;
+    const entrada = objeto(datos.observacionesCriterio);
+    const salida: Record<string, string> = {};
+    for (const [id, valor] of Object.entries(entrada)) {
+      if (!permitidos.has(id)) {
+        throw new BadRequestException(
+          `observacionesCriterio: el criterio ${id} no es de esta etapa`,
+        );
+      }
+      if (valor == null || valor === '') continue;
+      if (typeof valor !== 'string' || valor.trim().length > 500) {
+        throw new BadRequestException(
+          `observacionesCriterio.${id} debe ser un texto de hasta 500 caracteres`,
+        );
+      }
+      salida[id] = valor.trim();
+    }
+    return Object.keys(salida).length ? salida : undefined;
+  }
+
+  /**
+   * Vuelve a generar los tres documentos del desierto con lo que se guardó al
+   * declararlo, por ejemplo después de corregir los datos del ente.
+   */
+  async regenerarDesierto(expedienteId: string, user: UsuarioActual) {
+    return this.acceso.transaccion(expedienteId, user, async (db, expediente) => {
+      const config = await db.contratacionDirecta.findUnique({ where: { expedienteId } });
+      const guardado = objeto(config?.desiertoFase2);
+      if (!config?.desiertoFase2) {
+        throw new ConflictException('La Fase 2 no fue declarada desierta');
+      }
+      const estado = await this.leerEstado(db, expediente);
+      await this.generarDocumentosDesierto(db, expediente, estado.invitados, user.id, {
+        causal: numero(guardado, 'causal', 1, 3, true),
+        justificacion: texto(guardado, 'justificacion'),
+        informe: this.datosHito(guardado.informe),
+        resolucion: this.datosHito(guardado.resolucion),
+        notificacion: this.datosHito(guardado.notificacion),
+      });
+      return this.leerEstado(db, expediente);
+    });
+  }
+
+  private async generarDocumentosDesierto(
+    db: Prisma.TransactionClient,
+    expediente: ExpedienteDirecta,
+    invitados: Invitado[],
+    userId: string,
+    desierto: {
+      causal: number;
+      justificacion: string;
+      informe: { numero: string; fecha: string };
+      resolucion: { numero: string; fecha: string };
+      notificacion: { numero: string; fecha: string };
+    },
+  ) {
+    const { causal, justificacion } = desierto;
+    const ente = await db.entePublico.findUnique({
+      where: { id: expediente.enteId },
+      select: { nombre: true, ciudad: true, rif: true },
+    });
+    const base = [
+      {
+        titulo: ente?.nombre ?? 'Ente contratante',
+        lineas: [
+          `RIF: ${ente?.rif ?? ''} · ${ente?.ciudad ?? ''}`,
+          `Expediente: ${expediente.codigoNomenclatura}`,
+          `Objeto: ${expediente.descripcionObjeto}`,
+        ],
+      },
+      {
+        titulo: 'Causal y motivación',
+        lineas: [`Causal ${causal}: ${CAUSAS[causal - 1]}`, justificacion],
+      },
+      {
+        titulo: 'Resultado de los invitados',
+        lineas: invitados.map((i) => {
+          const dictamen = Object.values(dictamenes(i)).find((v) => v.resultado === 'NO_CUMPLE');
+          const motivo = objeto(i.recepcion).motivo ?? dictamen?.observaciones;
+          const detalle = typeof motivo === 'string' && motivo ? ` · ${motivo}` : '';
+          return `${i.razonSocial} (${i.rif}): ${i.estadoRecepcion} / ${i.resultado}${detalle}`;
+        }),
+      },
+    ];
+    const documentos = [
+      {
+        tipo: DOCUMENTOS_DESIERTO[0],
+        titulo: 'Informe de recomendación de declaratoria de desierto',
+        hito: desierto.informe,
+      },
+      {
+        tipo: DOCUMENTOS_DESIERTO[1],
+        titulo: 'Resolución motivada de declaratoria de desierto',
+        hito: desierto.resolucion,
+      },
+      {
+        tipo: DOCUMENTOS_DESIERTO[2],
+        titulo: 'Oficio de notificación de fin del procedimiento',
+        hito: desierto.notificacion,
+      },
+    ];
+    for (const { tipo, titulo, hito } of documentos) {
+      await guardarDocumentoDirecta(db, {
+        expedienteId: expediente.id,
+        tipo,
+        nombre: `${tipo.toLowerCase()}-${expediente.codigoNomenclatura}.docx`,
+        createdBy: userId,
+        contenido: crearDocxDirecta(titulo, [
+          {
+            titulo: 'Identificación del documento',
+            lineas: [`Número: ${hito.numero}`, `Fecha: ${formatToDDMMYYYY(hito.fecha)}`],
+          },
+          ...base,
+        ]),
+      });
+    }
   }
 
   private datosHito(valor: unknown) {

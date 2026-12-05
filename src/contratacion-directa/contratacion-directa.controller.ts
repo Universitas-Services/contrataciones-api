@@ -226,6 +226,12 @@ export class ContratacionDirectaController {
     return this.fase2.declararDesierto(id, objeto(body), user);
   }
 
+  @Post('fase-2/desierto/regenerar')
+  @Roles(...ESCRITURA)
+  regenerarDesierto(@Param('expedienteId') id: string, @CurrentUser() user: UsuarioActual) {
+    return this.fase2.regenerarDesierto(id, user);
+  }
+
   @Post('fase-1/archivos')
   @Roles(...ESCRITURA)
   @UseInterceptors(FileInterceptor('archivo', { limits: { fileSize: 10 * 1024 * 1024, files: 1 } }))

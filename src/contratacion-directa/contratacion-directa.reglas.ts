@@ -50,7 +50,10 @@ export const USOS_ARCHIVO = [
   'CONFLICTO',
   'RECAUDO',
   'RNC',
+  'CARTA_EXCUSA',
 ] as const;
+/** Archivos que se cargan durante la Fase 2 (recepción y evaluación), no en la preparación. */
+export const USOS_ARCHIVO_FASE2: readonly UsoArchivoDirecta[] = ['RNC', 'CARTA_EXCUSA'];
 export type UsoArchivoDirecta = (typeof USOS_ARCHIVO)[number];
 
 const UMBRALES = { BIENES: 5_000, SERVICIOS: 10_000, OBRAS: 20_000 } as const;
@@ -157,6 +160,11 @@ type Criterio = {
   soporteId?: string;
   modeloId?: string;
   modeloEjemploId?: string;
+  /** Niveles personalizados de la razonabilidad económica (documentación de CD, MM11). */
+  nivel?: string;
+  criterio?: string;
+  parametro?: string;
+  dictamen?: string;
 };
 export function leerCriterios(datos: DatosDirecta): Criterio[] {
   if (!Array.isArray(datos.criterios) || datos.criterios.length > 150) {
@@ -183,6 +191,10 @@ export function leerCriterios(datos: DatosDirecta): Criterio[] {
       soporteId:
         textoOpcional(criterio, 'soporteId', 64) ?? textoOpcional(criterio, 'modeloId', 64),
       modeloEjemploId: textoOpcional(criterio, 'modeloEjemploId', 64),
+      nivel: textoOpcional(criterio, 'nivel', 100),
+      criterio: textoOpcional(criterio, 'criterio', 500),
+      parametro: textoOpcional(criterio, 'parametro', 500),
+      dictamen: textoOpcional(criterio, 'dictamen', 50),
     };
   });
 }

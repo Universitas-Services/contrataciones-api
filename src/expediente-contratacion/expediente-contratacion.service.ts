@@ -466,6 +466,8 @@ export class ExpedienteContratacionService {
         comision: { include: { miembros: true } },
         unidadUsuaria: true,
         autoridad: true,
+        // El ejecutor necesita el responsable de la UC para los documentos de CD.
+        unidadContratante: true,
         cronograma: true,
       },
     });

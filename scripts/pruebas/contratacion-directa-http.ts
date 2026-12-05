@@ -64,6 +64,7 @@ interface Invitado {
   razonSocial: string;
   evaluacionId: string;
   prelacion: number | null;
+  recepcion?: unknown;
 }
 interface Preparacion {
   invitados: Invitado[];
@@ -185,6 +186,12 @@ async function preparar(
     await http('PUT', `${cd}/fase-1/modulos/${modulo}`, { estado: 'COMPLETADO', datos });
   }
   await http('POST', `${cd}/fase-1/presupuesto`, presupuestoDirecta);
+  // El presupuesto se devuelve sin IVA, con el IVA del 16 % y con el total (MM7).
+  const { presupuesto } = await http<{
+    presupuesto: { subtotal: number; iva: number; total: number };
+  }>('GET', `${cd}/fase-1`);
+  assert.equal(presupuesto.iva, Math.round(presupuesto.subtotal * 16) / 100);
+  assert.equal(presupuesto.total, Math.round((presupuesto.subtotal + presupuesto.iva) * 100) / 100);
   let invitados: Invitado[] = [];
   for (let i = 1; i <= numeroInvitados; i++) {
     ({ invitados } = await http<Preparacion>(
@@ -267,10 +274,25 @@ async function verificarDesiertosFase2(unidadId: string, pdf: Uint8Array<ArrayBu
     );
     const rutaInvitado = (invitado: Invitado) => `${cd}/fase-2/invitados/${invitado.id}`;
     if (causal === 1) {
-      await http('PUT', `${rutaInvitado(invitados[0])}/recepcion`, {
+      // La carta excusa se carga con la Fase 2 abierta y queda en la recepción.
+      const { id: carta } = await http<{ id: string }>(
+        'POST',
+        `${cd}/fase-1/archivos`,
+        archivo(pdf, { uso: 'CARTA_EXCUSA' }),
+      );
+      const declinada = await http<Evaluacion>('PUT', `${rutaInvitado(invitados[0])}/recepcion`, {
         estado: 'DECLINADA',
         motivo: 'El invitado declinó expresamente.',
+        cartaExcusaId: carta,
       });
+      assert.equal(
+        (
+          declinada.invitados.find((i) => i.id === invitados[0].id)?.recepcion as {
+            cartaExcusaId?: string;
+          }
+        )?.cartaExcusaId,
+        carta,
+      );
       await http('PUT', `${rutaInvitado(invitados[1])}/recepcion`, {
         estado: 'NO_RESPONDIO',
         motivo: 'No se registró entrega en el lapso.',
@@ -319,6 +341,14 @@ async function verificarDesiertosFase2(unidadId: string, pdf: Uint8Array<ArrayBu
     assert.equal((await http<Adjudicacion>('GET', `${cd}/fase-3`)).gates.faseHabilitada, false);
     assert.equal((await http<Formalizacion>('GET', f4)).gates.faseHabilitada, false);
     await http('PATCH', `/expedientes/${id}/revertir-desierto`, undefined, 409);
+    // Los documentos del desierto se pueden regenerar con lo guardado.
+    const regenerado = await http<Evaluacion>('POST', `${cd}/fase-2/desierto/regenerar`);
+    assert.deepEqual(regenerado.documentos.map((d) => d.tipo).sort(), [...tipos].sort());
+    assert(
+      regenerado.documentos.every(
+        (d) => d.id !== desierto.documentos.find((a) => a.tipo === d.tipo)?.id,
+      ),
+    );
   }
 }
 
@@ -385,7 +415,23 @@ async function main() {
       },
     ]),
   );
-  const { cd, f4, invitados } = await preparar(unidad.id, pdf);
+  const { id, cd, f4, invitados } = await preparar(unidad.id, pdf);
+  // El ejecutor lee la Unidad Contratante del expediente y su detalle.
+  const ficha = await http<{ data: { unidadContratante: { id: string } | null } }>(
+    'GET',
+    `/expedientes/${id}`,
+  );
+  assert.equal(ficha.data.unidadContratante?.id, unidad.id);
+  await http('GET', `/unidad-contratante/${unidad.id}`);
+  // Un RNC vencido antes de la recepción de la oferta no califica.
+  const rutaPrimero = `${cd}/fase-2/invitados/${invitados[0].id}`;
+  await http('PUT', `${rutaPrimero}/recepcion`, recepcionDirecta(980));
+  await http(
+    'PUT',
+    `${rutaPrimero}/evaluacion/LEGAL`,
+    { ...dictamenesDirecta.LEGAL, fechaVigenciaRnc: '2026-11-01' },
+    400,
+  );
   for (const [indice, invitado] of invitados.entries()) {
     await evaluar(cd, invitado, indice ? 900 : 980, true);
   }

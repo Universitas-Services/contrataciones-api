@@ -262,6 +262,12 @@ export function montosPresupuesto(items: ItemPresupuestoDocumento[]) {
     (suma, item) => suma + Math.round(item.cantidad * item.precioUnitario * 100) / 100,
     0,
   );
+  return montosDesdeSubtotal(subtotal);
+}
+
+/** IVA del 16 % y total a partir del subtotal sin IVA, redondeados a céntimos. */
+export function montosDesdeSubtotal(subtotalSinIva: number) {
+  const subtotal = Math.round(subtotalSinIva * 100) / 100;
   const iva = Math.round(subtotal * IVA * 100) / 100;
   return { subtotal, iva, total: Math.round((subtotal + iva) * 100) / 100 };
 }

@@ -8,6 +8,7 @@ import { Prisma } from '@prisma/client';
 import PizZip from 'pizzip';
 import { PrismaService } from '../database/prisma.service';
 import { valorUnitarioUcau } from '../common/utils/valor-ucau.util';
+import { nombreArchivoUtf8 } from '../compliance/compliance.util';
 import type { UsuarioActual } from '../common/types/usuario-actual.type';
 import { huboCambios } from '../fase1/invalidacion-documentos.util';
 import { ContratacionDirectaAcceso, type ExpedienteDirecta } from './contratacion-directa.acceso';
@@ -42,6 +43,7 @@ import {
   datosCondiciones,
   datosInvitacion,
   datosOpinionComision,
+  montosDesdeSubtotal,
   datosPuntoCuenta,
   datosRemisionComision,
   type ContextoFase1,
@@ -59,11 +61,10 @@ const PLANTILLAS: Record<DocumentoFase1Directa, string> = {
 };
 
 /**
- * Documentos que leen proveedores invitados o presupuesto: un cambio en ellos los
- * deja desactualizados. El Requerimiento y el Punto de Cuenta los listan; la
- * Opinión de la Comisión lleva el monto.
+ * Documentos que leen el presupuesto: un cambio en él los deja desactualizados.
+ * La Opinión de la Comisión solo lleva el monto, así que no depende de los invitados.
  */
-const LEEN_INVITADOS_Y_PRESUPUESTO: DocumentoFase1Directa[] = [
+const LEEN_PRESUPUESTO: DocumentoFase1Directa[] = [
   'ACTIVIDADES_PREVIAS',
   'PUNTO_CUENTA',
   'OPINION_COMISION',
@@ -71,6 +72,10 @@ const LEEN_INVITADOS_Y_PRESUPUESTO: DocumentoFase1Directa[] = [
   'ACTA_INICIO',
   'INVITACION',
 ];
+/** Documentos que listan o se dirigen a los proveedores invitados. */
+const LEEN_INVITADOS: DocumentoFase1Directa[] = LEEN_PRESUPUESTO.filter(
+  (tipo) => tipo !== 'OPINION_COMISION',
+);
 
 type EstadoDirecta = Awaited<ReturnType<Fase1DirectaService['leerEstado']>>;
 type Invitado = EstadoDirecta['invitados'][number];
@@ -151,8 +156,11 @@ export class Fase1DirectaService {
       tipoContratacion: expediente.modalidad.tipoContratacion,
       numeralCausal: expediente.numeralCausalProcedenciaCd,
       presupuesto: {
-        total: Number(
-          presupuesto.reduce((suma, item) => suma.plus(item.totalItem), new Prisma.Decimal(0)),
+        // Subtotal sin IVA, IVA del 16 % y total con IVA (documentación, MM7).
+        ...montosDesdeSubtotal(
+          Number(
+            presupuesto.reduce((suma, item) => suma.plus(item.totalItem), new Prisma.Decimal(0)),
+          ),
         ),
         items: presupuesto.map((item) => ({
           id: item.id,
@@ -335,7 +343,7 @@ export class Fase1DirectaService {
       } else {
         await db.contratacionDirectaInvitado.create({ data: { ...data, expedienteId } });
       }
-      await this.invalidar(db, expedienteId, LEEN_INVITADOS_Y_PRESUPUESTO);
+      await this.invalidar(db, expedienteId, LEEN_INVITADOS);
       return this.leerEstado(db, expediente);
     });
   }
@@ -348,7 +356,7 @@ export class Fase1DirectaService {
         where: { id },
         data: { deletedAt: new Date(), updatedBy: user.id },
       });
-      await this.invalidar(db, expedienteId, LEEN_INVITADOS_Y_PRESUPUESTO);
+      await this.invalidar(db, expedienteId, LEEN_INVITADOS);
       return this.leerEstado(db, expediente);
     });
   }
@@ -408,7 +416,7 @@ export class Fase1DirectaService {
         where: { id: expedienteId },
         data: { totalPresupuesto: total, updatedBy: user.id },
       });
-      await this.invalidar(db, expedienteId, LEEN_INVITADOS_Y_PRESUPUESTO);
+      await this.invalidar(db, expedienteId, LEEN_PRESUPUESTO);
       return this.leerEstado(db, expediente);
     });
   }
@@ -475,7 +483,7 @@ export class Fase1DirectaService {
 
   async condicionesZip(expedienteId: string, user: UsuarioActual) {
     // Solo verifica el acceso: el ZIP se arma con lo guardado del expediente.
-    await this.acceso.assert(expedienteId, user);
+    const expediente = await this.acceso.assert(expedienteId, user);
     const [config, condiciones] = await Promise.all([
       this.prisma.contratacionDirecta.findUnique({
         where: { expedienteId },
@@ -507,13 +515,13 @@ export class Fase1DirectaService {
     zip.file(condiciones.nombre.replace(/[\\/]/g, '-'), condiciones.contenido);
     for (const archivo of archivos) {
       zip.file(
-        `anexos/${archivo.uso.toLocaleLowerCase()}-${archivo.id}-${archivo.nombre}`,
+        `anexos/${archivo.uso.toLocaleLowerCase()}-${archivo.id}-${nombreArchivoUtf8(archivo.nombre)}`,
         archivo.contenido,
       );
     }
     return {
       contenido: zip.generate({ type: 'nodebuffer', compression: 'DEFLATE' }),
-      nombre: 'condiciones-y-anexos.zip',
+      nombre: `condiciones-y-anexos-${expediente.codigoNomenclatura}.zip`,
     };
   }
 

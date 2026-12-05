@@ -1,3 +1,4 @@
+import { nombreArchivoUtf8 } from '../compliance/compliance.util';
 import {
   Injectable,
   Inject,
@@ -118,7 +119,7 @@ export class DocumentosEjemploService {
         descripcion: dto.descripcion,
         modalidad: dto.modalidad,
         orden: dto.orden,
-        fileName: file.originalname,
+        fileName: nombreArchivoUtf8(file.originalname),
         mimeType: file.mimetype,
         sizeBytes: file.size,
         storageKey: `${carpeta}/${nombreArchivo}`,
@@ -155,7 +156,7 @@ export class DocumentosEjemploService {
     return this.prisma.documentoEjemplo.update({
       where: { id: documento.id },
       data: {
-        fileName: file.originalname,
+        fileName: nombreArchivoUtf8(file.originalname),
         mimeType: file.mimetype,
         sizeBytes: file.size,
         storageKey: `${carpeta}/${nombreArchivo}`,

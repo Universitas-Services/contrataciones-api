@@ -1,3 +1,4 @@
+import { nombreArchivoUtf8 } from '../compliance/compliance.util';
 import { Injectable, Inject, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { ExpedienteAccessService } from '../common/services/expediente-access.service';
@@ -62,7 +63,7 @@ export class EspecificacionesService {
 
     return {
       archivoModeloUrl: url,
-      fileName: file.originalname,
+      fileName: nombreArchivoUtf8(file.originalname),
       mimeType: file.mimetype,
       sizeBytes: file.size,
       uploadedAt: new Date(),
@@ -87,7 +88,7 @@ export class EspecificacionesService {
     const url = await this.storage.uploadFile(file.buffer, carpeta, nombreArchivo);
 
     const datos = {
-      fileName: file.originalname,
+      fileName: nombreArchivoUtf8(file.originalname),
       mimeType: file.mimetype,
       sizeBytes: file.size,
       storageKey: `${carpeta}/${nombreArchivo.replace(/\.[^/.]+$/, '')}`,
