@@ -6,7 +6,7 @@ import {
   BadRequestException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import type { EstatusProceso } from '@prisma/client';
+import type { EstatusProceso, Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import type { UsuarioActual } from '../common/types/usuario-actual.type';
 import { alcanceDe, partidasDe } from './alcance-oferente.util';
@@ -22,6 +22,19 @@ import {
 import { fechaLarga, resolverTokens, unirPartidas } from './tokens-contrato.resolver';
 import { DocumentosFase4Service } from './documentos-fase4.service';
 import { renderizarPildoras } from './pildoras.util';
+import { calcularVencimientos } from './dias-habiles.util';
+import { documentosFase3Directa } from '../contratacion-directa/fase3.documentos';
+import {
+  datosContratoDirecta,
+  enPrelacionDirecta,
+  exigirContratoDirectaCompleto,
+  fechaDirecta,
+  notificacionEfectivaDirecta,
+  prepararDatosContratoDirecta,
+  reservasDirectaParcial,
+  tokensContratoDirecta,
+  variablesContratoDirecta,
+} from './directa.util';
 import type {
   CaracterAdjudicacion,
   ClausulaContrato,
@@ -63,6 +76,10 @@ export class FormalizacionFase4Service {
         selladoFase4At: true,
         descripcionObjeto: true,
         codigoNomenclatura: true,
+        modalidad: { select: { modalidadSeleccion: true } },
+        contratacionDirectaFase3: {
+          select: { cerradaAt: true, documentos: true, dictamenes: true },
+        },
       },
     });
     if (!expediente) throw new NotFoundException(`Expediente ${expedienteId} no encontrado`);
@@ -71,7 +88,14 @@ export class FormalizacionFase4Service {
     if (!accesoGlobal && expediente.enteId !== user.enteId) {
       throw new ForbiddenException('No tiene acceso a este expediente');
     }
-    return expediente;
+    const esDirecta = expediente.modalidad?.modalidadSeleccion === 'ADJUDICACION_DIRECTA';
+    if (esDirecta && user.rol === 'SUPERVISOR' && expediente.enteId !== user.enteId) {
+      const asignado = await this.prisma.supervisorAsignacion.findUnique({
+        where: { supervisorId_enteId: { supervisorId: user.id, enteId: expediente.enteId } },
+      });
+      if (!asignado) throw new ForbiddenException('No tiene acceso a este expediente');
+    }
+    return { ...expediente, esDirecta };
   }
 
   /** Tras el cierre por desierto el expediente no admite más escrituras. */
@@ -173,6 +197,21 @@ export class FormalizacionFase4Service {
     ]);
 
     const caracter = expediente.caracterAdjudicacion as CaracterAdjudicacion | null;
+    const feriados = expediente.esDirecta
+      ? await this.prisma.diaNoLaborableEnte.findMany({
+          where: { enteId: expediente.enteId, activo: true, deletedAt: null },
+          select: { fecha: true, fechaRecurrente: true, esRecurrente: true },
+        })
+      : [];
+    const invitadosDirecta = expediente.esDirecta
+      ? await this.prisma.contratacionDirectaInvitado.findMany({
+          where: { expedienteId, resultado: 'CALIFICADO', deletedAt: null },
+          select: { id: true, evaluacionId: true },
+        })
+      : [];
+    const ordenDirecta = new Map(
+      invitadosDirecta.map((invitado) => [invitado.evaluacionId, invitado.id]),
+    );
     const cicloActivo = ciclos.find((c) => c.estado === 'EN_CURSO') ?? null;
     const ciclosCerrados = ciclos.filter((c) => c.estado === 'CERRADO');
 
@@ -180,6 +219,7 @@ export class FormalizacionFase4Service {
     const sellado = !!expediente.selladoFase4At;
 
     const oferentes: OferenteFase4[] = calificados
+      .filter((e) => !expediente.esDirecta || ordenDirecta.has(e.id))
       .map((e) => {
         const estatus = this.estatusDe(
           e.id,
@@ -189,6 +229,13 @@ export class FormalizacionFase4Service {
           ciclosCerrados,
           decaidos,
         );
+        const fechaNotificacion = expediente.esDirecta
+          ? notificacionEfectivaDirecta(
+              expediente.contratacionDirectaFase3?.documentos,
+              e.id,
+              ciclosCerrados,
+            )
+          : null;
         return {
           evaluacionId: e.id,
           nombre: e.nombreProveedorEvaluado,
@@ -206,6 +253,12 @@ export class FormalizacionFase4Service {
             ciclosCerrados,
           ),
           alcance: alcanceDe(e.id, e.dictamenAdjudicacion, ciclosCerrados),
+          ...(expediente.esDirecta && {
+            fechaNotificacion,
+            ...(fechaNotificacion
+              ? calcularVencimientos(fechaNotificacion, feriados)
+              : { fechaVencimientoGarantias: null, fechaVencimientoFirmaContrato: null }),
+          }),
           contrato: e.contratoFase4
             ? {
                 estado: e.contratoFase4.estado,
@@ -216,7 +269,13 @@ export class FormalizacionFase4Service {
             : null,
         };
       })
-      .sort(compararPrelacion)
+      .sort(
+        (a, b) =>
+          compararPrelacion(a, b) ||
+          (expediente.esDirecta
+            ? ordenDirecta.get(a.evaluacionId)!.localeCompare(ordenDirecta.get(b.evaluacionId)!)
+            : 0),
+      )
       // Se ordena por la evaluación; a la vista, el adjudicado lleva la opción de la Fase 3.
       .map(({ posicionPrelacionAdjudicacion, ...o }) => ({
         ...o,
@@ -226,13 +285,46 @@ export class FormalizacionFase4Service {
             : o.posicionPrelacion,
       }));
 
-    const faseHabilitada = !!caracter && calificados.some((e) => e.dictamenAdjudicacion);
+    const estadoDirectaTerminal =
+      expediente.esDirecta &&
+      (expediente.estatusProceso === 'ANULADO' ||
+        (expediente.estatusProceso === 'DESIERTO' && !sellado));
+    const faseHabilitada =
+      !!caracter &&
+      calificados.some(
+        (e) => e.dictamenAdjudicacion && (!expediente.esDirecta || ordenDirecta.has(e.id)),
+      ) &&
+      (!expediente.esDirecta ||
+        (!!expediente.contratacionDirectaFase3?.cerradaAt && !estadoDirectaTerminal));
     const hayAdjudicados = oferentes.some((o) => o.estatus === 'ADJUDICADO');
+    const candidatosSubsiguientes = this.candidatos(
+      oferentes,
+      caracter,
+      cicloActivo?.infractorEvaluacionId,
+      expediente.esDirecta
+        ? {
+            reservas: cicloActivo
+              ? reservasDirectaParcial(
+                  expediente.contratacionDirectaFase3?.dictamenes,
+                  cicloActivo.infractorEvaluacionId,
+                  ciclosCerrados,
+                )
+              : new Set<string>(),
+          }
+        : undefined,
+    );
 
     return {
       expedienteId,
       caracterAdjudicacion: caracter,
       sellado,
+      ...(expediente.esDirecta && {
+        motivoBloqueoDirecta: !faseHabilitada
+          ? estadoDirectaTerminal
+            ? 'El expediente de Contratación Directa está cerrado sin pasar a formalización.'
+            : 'Cierre la adjudicación de Contratación Directa con los acuses firmados de todos los adjudicados.'
+          : null,
+      }),
       gates: {
         faseHabilitada,
         decaimientoHabilitado: faseHabilitada && !sellado,
@@ -240,13 +332,23 @@ export class FormalizacionFase4Service {
         puedeDeclararDecaimiento: faseHabilitada && !sellado && !cicloActivo && hayAdjudicados,
       },
       oferentes,
-      cicloActivo: cicloActivo ? this.formatearCiclo(cicloActivo, oferentes, caracter) : null,
-      ciclosCerrados: ciclosCerrados.map((c) => this.formatearCiclo(c, oferentes, caracter)),
-      candidatosSubsiguientes: this.candidatos(
-        oferentes,
-        caracter,
-        cicloActivo?.infractorEvaluacionId,
+      cicloActivo: cicloActivo
+        ? this.formatearCiclo(
+            cicloActivo,
+            oferentes,
+            caracter,
+            expediente.esDirecta ? candidatosSubsiguientes.length > 0 : undefined,
+          )
+        : null,
+      ciclosCerrados: ciclosCerrados.map((c) =>
+        this.formatearCiclo(
+          c,
+          oferentes,
+          caracter,
+          expediente.esDirecta ? c.decision === 'SUBSIGUIENTE' : undefined,
+        ),
       ),
+      candidatosSubsiguientes,
       participantesCierre: await this.participantesCierre(expedienteId),
     };
   }
@@ -319,14 +421,26 @@ export class FormalizacionFase4Service {
     oferentes: OferenteFase4[],
     caracter: CaracterAdjudicacion | null,
     infractorId?: string,
+    directa?: { reservas: Set<string> },
   ) {
     const elegibles = oferentes.filter(
       (o) =>
         o.evaluacionId !== infractorId && o.estatus !== 'DECAIDO' && o.estatus !== 'EN_DECAIMIENTO',
     );
 
-    const lista =
-      caracter === 'TOTAL'
+    const lista = directa
+      ? caracter === 'TOTAL'
+        ? oferentes
+            .slice(0, 3)
+            .filter(
+              (o) =>
+                elegibles.includes(o) &&
+                o.estatus === 'RESERVA' &&
+                enPrelacionDirecta(o.posicionPrelacion),
+            )
+            .slice(0, 1)
+        : elegibles.filter((o) => directa.reservas.has(o.evaluacionId)).slice(0, 1)
+      : caracter === 'TOTAL'
         ? elegibles.filter((o) => o.estatus === 'RESERVA').slice(0, 1)
         : [...elegibles].sort((a, b) => (b.puntuacionFinal ?? 0) - (a.puntuacionFinal ?? 0));
 
@@ -373,6 +487,7 @@ export class FormalizacionFase4Service {
     ciclo: Awaited<ReturnType<FormalizacionFase4Service['listarCiclos']>>[number],
     oferentes: OferenteFase4[],
     caracter: CaracterAdjudicacion | null,
+    existeOpcionDirecta?: boolean,
   ) {
     // Un documento desactualizado por rehacer un paso ya no representa al
     // ciclo: devolverlo haría que el frontend ofreciera descargar algo vencido.
@@ -392,7 +507,12 @@ export class FormalizacionFase4Service {
         alcance: infractorEnLista?.alcance ?? null,
       },
       decision: ciclo.decision,
+      ...(existeOpcionDirecta != null && {
+        acuseSubsiguienteId: ciclo.acuseSubsiguienteDirectaId,
+        fechaEfectivaSubsiguiente: ciclo.fechaEfectivaSubsiguienteDirecta,
+      }),
       existeOpcionSubsiguiente:
+        existeOpcionDirecta ??
         this.candidatos(oferentes, caracter, ciclo.infractorEvaluacionId).length > 0,
       subsiguiente: ciclo.subsiguiente
         ? {
@@ -458,7 +578,7 @@ export class FormalizacionFase4Service {
    * quedó, con los valores al día.
    */
   async getContrato(expedienteId: string, evaluacionId: string, user: UsuarioActual) {
-    await this.cargarExpediente(expedienteId, user);
+    const expediente = await this.cargarExpediente(expedienteId, user);
     const { evaluacion, estado } = await this.contextoContrato(expedienteId, evaluacionId, user);
 
     const existente = await this.prisma.contratoFase4.findFirst({
@@ -469,8 +589,16 @@ export class FormalizacionFase4Service {
       ? (existente.clauses as unknown as ClausulaContrato[])
       : await this.clonarModeloFase1(expedienteId);
 
-    const tokens = await this.tokensDe(expedienteId, evaluacionId, estado);
+    const base = await this.tokensDe(expedienteId, evaluacionId, estado);
     const bloques = await this.condicionesBloques(expedienteId);
+    const datosDirecta = expediente.esDirecta
+      ? {
+          ...this.prefillContratoDirecta(base),
+          ...datosContratoDirecta(existente?.datosDirecta),
+        }
+      : null;
+    const tokens = datosDirecta ? tokensContratoDirecta(base, datosDirecta) : base;
+    const clausesActivas = this.clausulasActivas(clauses, bloques);
 
     return {
       evaluacionId,
@@ -482,10 +610,17 @@ export class FormalizacionFase4Service {
       documentoId: existente?.documentoId ?? null,
       nombreContratista: evaluacion.nombreProveedorEvaluado,
       tokens,
-      clauses: clauses.map((c) => ({
+      ...(datosDirecta && {
+        datosDirecta,
+        variablesDirecta: variablesContratoDirecta(
+          clausesActivas,
+          tokensContratoDirecta(base, { ...datosDirecta, variables: {} }),
+        ),
+      }),
+      clauses: clausesActivas.map((c) => ({
         ...c,
         cuerpoHtml: c.cuerpoHtml
-          ? renderizarPildoras(expandirBloques(c.cuerpoHtml, bloques), tokens, 'RESOLVER')
+          ? renderizarPildoras(c.cuerpoHtml, tokens, 'RESOLVER')
           : c.cuerpoHtml,
       })),
     };
@@ -508,7 +643,7 @@ export class FormalizacionFase4Service {
     // .docx emitido deja de corresponder al texto y se marca desactualizado.
     const existente = await this.prisma.contratoFase4.findFirst({
       where: { evaluacionId, deletedAt: null },
-      select: { estado: true, documentoId: true },
+      select: { estado: true, documentoId: true, datosDirecta: true },
     });
     const yaGenerado = existente?.estado === 'GENERADO';
 
@@ -516,6 +651,13 @@ export class FormalizacionFase4Service {
       clauses: dto.clauses as unknown as object,
       estado: yaGenerado ? ('GENERADO' as const) : ('BORRADOR' as const),
       montoContratoBs: estado?.montoContratoBs ?? null,
+      ...(expediente.esDirecta && {
+        datosDirecta: prepararDatosContratoDirecta({
+          ...this.prefillContratoDirecta(await this.tokensDe(expedienteId, evaluacionId, estado)),
+          ...datosContratoDirecta(existente?.datosDirecta),
+          ...dto.datosDirecta,
+        }) as unknown as Prisma.InputJsonObject,
+      }),
       updatedBy: user.id,
     };
 
@@ -558,12 +700,40 @@ export class FormalizacionFase4Service {
       );
     }
 
+    const base = await this.tokensDe(expedienteId, evaluacionId, estado);
+    const bloques = await this.condicionesBloques(expedienteId);
+    let datosDirecta: ReturnType<typeof prepararDatosContratoDirecta> | undefined;
+    let tokens = base;
+    if (expediente.esDirecta) {
+      const anterior = await this.prisma.contratoFase4.findFirst({
+        where: { evaluacionId, deletedAt: null },
+        select: { datosDirecta: true },
+      });
+      datosDirecta = prepararDatosContratoDirecta({
+        ...this.prefillContratoDirecta(base),
+        ...datosContratoDirecta(anterior?.datosDirecta),
+        ...dto.datosDirecta,
+      });
+      const datos = datosContratoDirecta(datosDirecta);
+      tokens = tokensContratoDirecta(base, datos);
+      const clauses = this.clausulasActivas(dto.clauses, bloques);
+      if (!clauses.some((c) => !!c.cuerpoHtml?.trim())) {
+        throw new BadRequestException('El contrato requiere al menos una cláusula.');
+      }
+      exigirContratoDirectaCompleto(
+        datos,
+        estado.fechaNotificacion ?? null,
+        variablesContratoDirecta(clauses, tokens),
+      );
+    }
+
     const datos = {
       clauses: dto.clauses as unknown as object,
       estado: 'GENERADO' as const,
       montoContratoBs: estado.montoContratoBs,
       generadoAt: new Date(),
       updatedBy: user.id,
+      ...(datosDirecta && { datosDirecta: datosDirecta as unknown as Prisma.InputJsonObject }),
     };
 
     const contrato = await this.prisma.contratoFase4.upsert({
@@ -578,9 +748,14 @@ export class FormalizacionFase4Service {
       evaluacionId,
       documentoAnteriorId: contrato.documentoId,
       clauses: dto.clauses,
-      tokens: await this.tokensDe(expedienteId, evaluacionId, estado),
-      bloques: await this.condicionesBloques(expedienteId),
-      fechaFirma: await this.fechaFirma(expedienteId, evaluacionId, datos.generadoAt),
+      tokens,
+      bloques,
+      fechaFirma: await this.fechaFirma(
+        expedienteId,
+        evaluacionId,
+        datos.generadoAt,
+        datosDirecta?.fechaFirma,
+      ),
       userId: user.id,
     });
     await this.sincronizarEstatus(expedienteId, user);
@@ -601,7 +776,7 @@ export class FormalizacionFase4Service {
    * notificaciones de cierre existen justamente en uno sellado.
    */
   async regenerarPendientes(expedienteId: string, user: UsuarioActual) {
-    await this.cargarExpediente(expedienteId, user);
+    const expediente = await this.cargarExpediente(expedienteId, user);
     const ciclo = await this.documentos.completarPendientes(expedienteId);
 
     const contratos = await this.prisma.contratoFase4.findMany({
@@ -615,6 +790,14 @@ export class FormalizacionFase4Service {
     for (const contrato of contratos) {
       const estado = oferentes.find((o) => o.evaluacionId === contrato.evaluacionId) ?? null;
       if (estado?.estatus !== 'ADJUDICADO') continue;
+      const datosDirecta = expediente.esDirecta
+        ? datosContratoDirecta(contrato.datosDirecta)
+        : null;
+      if (expediente.esDirecta && (!datosDirecta?.fechaFirma || !estado.fechaNotificacion)) {
+        contratosPendientes += 1;
+        continue;
+      }
+      const base = await this.tokensDe(expedienteId, contrato.evaluacionId, estado);
 
       const documentoId = await this.documentos.emitirContrato({
         contratoId: contrato.id,
@@ -622,12 +805,13 @@ export class FormalizacionFase4Service {
         evaluacionId: contrato.evaluacionId,
         documentoAnteriorId: null,
         clauses: contrato.clauses as unknown as ClausulaContrato[],
-        tokens: await this.tokensDe(expedienteId, contrato.evaluacionId, estado),
+        tokens: datosDirecta ? tokensContratoDirecta(base, datosDirecta) : base,
         bloques: await this.condicionesBloques(expedienteId),
         fechaFirma: await this.fechaFirma(
           expedienteId,
           contrato.evaluacionId,
           contrato.generadoAt ?? new Date(),
+          datosDirecta?.fechaFirma,
         ),
         userId: user.id,
       });
@@ -647,12 +831,21 @@ export class FormalizacionFase4Service {
     user: UsuarioActual,
   ) {
     const estado = await this.getEstado(expedienteId, user);
+    if (estado.motivoBloqueoDirecta) throw new ConflictException(estado.motivoBloqueoDirecta);
     if (estado.gates.contratosBloqueados) {
       throw new ConflictException(
         'Hay un decaimiento en curso sobre una adjudicación TOTAL: los contratos están bloqueados.',
       );
     }
     const oferente = estado.oferentes.find((o) => o.evaluacionId === evaluacionId);
+    if (
+      estado.motivoBloqueoDirecta === null &&
+      (!oferente?.fechaNotificacion || oferente.estatus !== 'ADJUDICADO')
+    ) {
+      throw new ConflictException(
+        'Solo se formalizan adjudicaciones vigentes y notificadas con acuse.',
+      );
+    }
     if (oferente?.estatus === 'EN_DECAIMIENTO' || oferente?.estatus === 'DECAIDO') {
       throw new ConflictException(
         'El contrato de un oferente en decaimiento o decaído no se puede modificar.',
@@ -696,7 +889,14 @@ export class FormalizacionFase4Service {
    * Fecha que lleva el contrato: la del cronograma. Quien asumió por decaimiento
    * firma fuera de ese calendario, así que el suyo lleva la fecha en que se genera.
    */
-  private async fechaFirma(expedienteId: string, evaluacionId: string, generadoAt: Date) {
+  private async fechaFirma(
+    expedienteId: string,
+    evaluacionId: string,
+    generadoAt: Date,
+    fechaFirmaDirecta?: string | null,
+  ) {
+    const efectiva = fechaDirecta(fechaFirmaDirecta ?? undefined);
+    if (efectiva) return fechaLarga(efectiva);
     const readjudicaciones = await this.prisma.decaimientoFase4.count({
       where: {
         expedienteId,
@@ -717,6 +917,21 @@ export class FormalizacionFase4Service {
       : null;
   }
 
+  private prefillContratoDirecta(base: Record<string, string | null>) {
+    return {
+      nombreRepresentante: base.representante_contratista_au_au ?? undefined,
+      cedulaRepresentante: base.cedula_representante_au_au ?? undefined,
+      registroMercantil: base.registro_mercantil_au_au ?? undefined,
+    };
+  }
+
+  private clausulasActivas(clauses: ClausulaContrato[], bloques: CondicionesBloques) {
+    return clauses.map((c) => ({
+      ...c,
+      cuerpoHtml: c.cuerpoHtml ? expandirBloques(c.cuerpoHtml, bloques) : c.cuerpoHtml,
+    }));
+  }
+
   /** Diccionario `data-token-id` → valor, ya formateado. */
   async tokensDe(
     expedienteId: string,
@@ -729,6 +944,8 @@ export class FormalizacionFase4Service {
         select: {
           descripcionObjeto: true,
           codigoNomenclatura: true,
+          modalidad: { select: { modalidadSeleccion: true } },
+          contratacionDirectaFase3: { select: { documentos: true } },
           ente: {
             select: { nombre: true, rif: true, organoAdscripcion: true, ciudad: true },
           },
@@ -792,6 +1009,8 @@ export class FormalizacionFase4Service {
         orderBy: { numeroCiclo: 'desc' },
         select: {
           plazoEjecucionSubsiguiente: true,
+          numResolucionDecaimiento: true,
+          fechaResolucionDecaimiento: true,
           infractor: {
             select: {
               dictamenAdjudicacion: {
@@ -836,7 +1055,16 @@ export class FormalizacionFase4Service {
       fase1?.plazoEjecucionProcedimiento ??
       null;
 
-    return resolverTokens({
+    const directa = expediente?.modalidad?.modalidadSeleccion === 'ADJUDICACION_DIRECTA';
+    const resolucion = directa
+      ? documentosFase3Directa(expediente?.contratacionDirectaFase3?.documentos).find(
+          (d) => d.tipo === 'resolucion',
+        )
+      : undefined;
+    const fechaAdjudicacionDirecta = directa
+      ? (readjudicacion?.fechaResolucionDecaimiento ?? fechaDirecta(resolucion?.fecha))
+      : null;
+    const tokens = resolverTokens({
       ente: {
         nombre: expediente?.ente?.nombre ?? null,
         rif: expediente?.ente?.rif ?? null,
@@ -856,6 +1084,7 @@ export class FormalizacionFase4Service {
           evaluacion?.oferta.datosRegistroMercantilProveedorOferente ?? null,
       },
       montoContratoBs: estado?.montoContratoBs ?? null,
+      montoContratoIncluyeIva: directa,
       partidasPresupuestarias: partidas,
       plazoEjecucionDias: plazo,
       fase1: {
@@ -871,7 +1100,19 @@ export class FormalizacionFase4Service {
       },
       montoManoObraOfertado: num(dictamen?.montoManoObraOfertado),
       nombreUnidadUsuaria: expediente?.unidadUsuaria?.nombreUnidadUsuaria ?? null,
-      fechaAdjudicacion: expediente?.cronograma?.fechaLimiteAdjudicacion ?? null,
+      fechaAdjudicacion: directa
+        ? fechaAdjudicacionDirecta
+        : (expediente?.cronograma?.fechaLimiteAdjudicacion ?? null),
     });
+    return directa
+      ? {
+          ...tokens,
+          num_resolucion_adjudicacion_cd:
+            readjudicacion?.numResolucionDecaimiento ?? resolucion?.numero ?? null,
+          fec_resolucion_adjudicacion_cd: fechaAdjudicacionDirecta
+            ? fechaLarga(fechaAdjudicacionDirecta)
+            : null,
+        }
+      : tokens;
   }
 }

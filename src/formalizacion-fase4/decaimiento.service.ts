@@ -9,6 +9,9 @@ import type { UsuarioActual } from '../common/types/usuario-actual.type';
 import { FormalizacionFase4Service } from './formalizacion-fase4.service';
 import { DocumentosFase4Service } from './documentos-fase4.service';
 import { calcularVencimientos } from './dias-habiles.util';
+import { formatoAcuse } from '../contratacion-directa/fase3.documentos';
+import { guardarDocumentoDirecta } from '../contratacion-directa/contratacion-directa.documento';
+import { fechaDirecta } from './directa.util';
 import {
   CertificadoIncumplimientoDto,
   CierreDesiertoDto,
@@ -169,7 +172,7 @@ export class DecaimientoService {
     // analista sabe si alguna oferta cubre los renglones liberados.
     if (
       dto.decision === 'DESIERTO' &&
-      ciclo.caracterSnapshot === 'TOTAL' &&
+      (ciclo.caracterSnapshot === 'TOTAL' || expediente.esDirecta) &&
       candidatosSubsiguientes.length > 0
     ) {
       throw new BadRequestException(
@@ -205,11 +208,25 @@ export class DecaimientoService {
     }
 
     const fechaNotificacion = this.fecha(dto.fechaNotificacionAdjudicacionIncumplidor);
+    if (expediente.esDirecta) {
+      const estado = await this.fase4.getEstado(expedienteId, user);
+      const fechaRegistrada = estado.oferentes.find(
+        (o) => o.evaluacionId === ciclo.infractorEvaluacionId,
+      )?.fechaNotificacion;
+      if (!fechaRegistrada || fechaRegistrada.getTime() !== fechaNotificacion.getTime()) {
+        throw new BadRequestException(
+          'Use la fecha efectiva registrada en el acuse de adjudicación.',
+        );
+      }
+    }
     const fechaCertificacion = this.fecha(dto.fechaCertificacionIncumplimiento);
     if (fechaCertificacion < fechaNotificacion) {
       throw new BadRequestException(
         'La fecha de certificación no puede ser anterior a la de notificación de la adjudicación.',
       );
+    }
+    if (!expediente.esDirecta && dto.causalDecaimiento === 'RNC NO HABILITADO') {
+      throw new BadRequestException('Esta causal aplica a Contratación Directa.');
     }
 
     const esParcial = ciclo.caracterSnapshot === 'PARCIAL';
@@ -230,10 +247,32 @@ export class DecaimientoService {
       if (faltantes.length) {
         throw new BadRequestException(`Faltan datos de la readjudicación: ${faltantes.join(', ')}`);
       }
+      if (expediente.esDirecta) {
+        const estado = await this.fase4.getEstado(expedienteId, user);
+        const proximo = estado.oferentes.find((o) => o.evaluacionId === subsiguienteId);
+        const montoAsignado = esParcial
+          ? dto.montoReadjudicadoParcialBs!
+          : dto.montoReadjudicadoBs!;
+        const acumulado = montoAsignado + (proximo?.montoContratoBs ?? 0);
+        if (
+          montoAsignado <= 0 ||
+          !proximo?.montoOfertaBs ||
+          Math.round(acumulado * 100) > Math.round(proximo.montoOfertaBs * 100)
+        ) {
+          throw new BadRequestException(
+            'El monto readjudicado debe ser positivo y no exceder la oferta del subsiguiente.',
+          );
+        }
+      }
     }
 
     if (ciclo.decision === 'DESIERTO') {
-      if (!dto.modalidadDegradadaSugerida) {
+      if (expediente.esDirecta && dto.modalidadDegradadaSugerida) {
+        throw new BadRequestException(
+          'El cierre desierto de Contratación Directa no admite modalidad degradada.',
+        );
+      }
+      if (!expediente.esDirecta && !dto.modalidadDegradadaSugerida) {
         throw new BadRequestException(
           'Debe indicar la modalidad degradada sugerida (Art. 114 LCP).',
         );
@@ -248,8 +287,22 @@ export class DecaimientoService {
     // El servidor recalcula los vencimientos: no se confía en el frontend.
     const feriados = await this.feriadosDelEnte(expediente.enteId);
     const vencimientos = calcularVencimientos(fechaNotificacion, feriados);
+    if (expediente.esDirecta) {
+      const vencimiento =
+        dto.causalDecaimiento === 'NO CONSIGNÓ GARANTÍAS'
+          ? vencimientos.fechaVencimientoGarantias
+          : dto.causalDecaimiento === 'NO FIRMÓ CONTRATO'
+            ? vencimientos.fechaVencimientoFirmaContrato
+            : null;
+      if (vencimiento && fechaCertificacion <= vencimiento) {
+        throw new BadRequestException(
+          'Aún no ha vencido el lapso para certificar el incumplimiento.',
+        );
+      }
+    }
 
     await this.prisma.$transaction(async (tx) => {
+      await this.invalidarAcuseSubsiguiente(tx, ciclo.acuseSubsiguienteDirectaId);
       await tx.decaimientoFase4.update({
         where: { id: ciclo.id },
         data: {
@@ -273,6 +326,8 @@ export class DecaimientoService {
           fechaOficioNotificacionDecaimiento: null,
           numNotificacionAdjudicacionSubsiguiente: null,
           fechaNotificacionAdjudicacionSubsiguiente: null,
+          acuseSubsiguienteDirectaId: null,
+          fechaEfectivaSubsiguienteDirecta: null,
           fecNotificacionDecaimiento: null,
           fecNotificacionReadjudicacion: null,
           updatedBy: user.id,
@@ -347,19 +402,30 @@ export class DecaimientoService {
     if (!ciclo.certificadoGeneradoAt) {
       throw new BadRequestException('Primero debe emitirse el certificado de incumplimiento.');
     }
+    const fechaResolucion = this.fecha(dto.fechaResolucionDecaimiento);
+    if (
+      expediente.esDirecta &&
+      ciclo.fechaCertificacionIncumplimiento &&
+      fechaResolucion < ciclo.fechaCertificacionIncumplimiento
+    ) {
+      throw new BadRequestException('La resolución no puede preceder a la certificación.');
+    }
 
     await this.prisma.$transaction(async (tx) => {
+      await this.invalidarAcuseSubsiguiente(tx, ciclo.acuseSubsiguienteDirectaId);
       await tx.decaimientoFase4.update({
         where: { id: ciclo.id },
         data: {
           numResolucionDecaimiento: dto.numResolucionDecaimiento,
-          fechaResolucionDecaimiento: this.fecha(dto.fechaResolucionDecaimiento),
+          fechaResolucionDecaimiento: fechaResolucion,
           resolucionGeneradaAt: new Date(),
           // Rehacer la resolución invalida las notificaciones.
           numOficioNotificacionDecaimiento: null,
           fechaOficioNotificacionDecaimiento: null,
           numNotificacionAdjudicacionSubsiguiente: null,
           fechaNotificacionAdjudicacionSubsiguiente: null,
+          acuseSubsiguienteDirectaId: null,
+          fechaEfectivaSubsiguienteDirecta: null,
           fecNotificacionDecaimiento: null,
           fecNotificacionReadjudicacion: null,
           updatedBy: user.id,
@@ -410,12 +476,23 @@ export class DecaimientoService {
     );
 
     await this.prisma.$transaction(async (tx) => {
+      if (expediente.esDirecta) {
+        await this.invalidarAcuseSubsiguiente(tx, ciclo.acuseSubsiguienteDirectaId);
+        await this.invalidarDocumentos(tx, ciclo.id, ['NOTIFICACION_ADJUDICACION_SUBSIGUIENTE']);
+      }
       await tx.decaimientoFase4.update({
         where: { id: ciclo.id },
         data: {
           numOficioNotificacionDecaimiento: dto.numOficioNotificacionDecaimiento,
           fechaOficioNotificacionDecaimiento: fechaOficio,
           fecNotificacionDecaimiento: new Date(),
+          ...(expediente.esDirecta && {
+            numNotificacionAdjudicacionSubsiguiente: null,
+            fechaNotificacionAdjudicacionSubsiguiente: null,
+            fecNotificacionReadjudicacion: null,
+            acuseSubsiguienteDirectaId: null,
+            fechaEfectivaSubsiguienteDirecta: null,
+          }),
           updatedBy: user.id,
         },
       });
@@ -465,12 +542,15 @@ export class DecaimientoService {
     );
 
     await this.prisma.$transaction(async (tx) => {
+      await this.invalidarAcuseSubsiguiente(tx, ciclo.acuseSubsiguienteDirectaId);
       await tx.decaimientoFase4.update({
         where: { id: ciclo.id },
         data: {
           numNotificacionAdjudicacionSubsiguiente: dto.numNotificacionAdjudicacionSubsiguiente,
           fechaNotificacionAdjudicacionSubsiguiente: fechaNotificacion,
           fecNotificacionReadjudicacion: new Date(),
+          acuseSubsiguienteDirectaId: null,
+          fechaEfectivaSubsiguienteDirecta: null,
           updatedBy: user.id,
         },
       });
@@ -488,6 +568,72 @@ export class DecaimientoService {
     // Fuera de la transacción: un fallo del archivo no revierte el paso legal.
     await this.documentos.completarPendientes(expedienteId);
 
+    return this.fase4.getEstado(expedienteId, user);
+  }
+
+  async registrarAcuseSubsiguiente(
+    expedienteId: string,
+    fecha: string,
+    archivo: Express.Multer.File | undefined,
+    user: UsuarioActual,
+  ) {
+    const expediente = await this.fase4.cargarExpediente(expedienteId, user);
+    this.fase4.assertNoSellado(expediente);
+    if (!expediente.esDirecta)
+      throw new BadRequestException('El acuse aplica a Contratación Directa.');
+    const fechaEfectiva = fechaDirecta(fecha);
+    if (!fechaEfectiva || !archivo?.buffer?.length) {
+      throw new BadRequestException('Indique la fecha efectiva y adjunte el acuse firmado.');
+    }
+    const { mimeType, extension } = formatoAcuse(archivo);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id_expediente_au_au" FROM "tb_expediente_contratacion"
+        WHERE "id_expediente_au_au" = ${expedienteId} FOR UPDATE`;
+      const ciclo = await tx.decaimientoFase4.findFirst({
+        where: { expedienteId, estado: 'EN_CURSO', decision: 'SUBSIGUIENTE', deletedAt: null },
+        include: {
+          documentos: {
+            where: {
+              tipoDocumento: 'NOTIFICACION_ADJUDICACION_SUBSIGUIENTE',
+              estaDesactualizado: false,
+              deletedAt: null,
+            },
+          },
+        },
+      });
+      if (
+        !ciclo?.fechaNotificacionAdjudicacionSubsiguiente ||
+        !ciclo.documentos.some((d) => !!d.urlArchivo)
+      ) {
+        throw new ConflictException('Genere primero el oficio de adjudicación al subsiguiente.');
+      }
+      if (fechaEfectiva < ciclo.fechaNotificacionAdjudicacionSubsiguiente) {
+        throw new BadRequestException('El acuse no puede preceder al oficio de notificación.');
+      }
+      const invitado = await tx.contratacionDirectaInvitado.findFirst({
+        where: { expedienteId, evaluacionId: ciclo.subsiguienteEvaluacionId, deletedAt: null },
+        select: { id: true },
+      });
+      const tipo = 'DIRECTA_F4_ACUSE_SUBSIGUIENTE';
+      await this.invalidarAcuseSubsiguiente(tx, ciclo.acuseSubsiguienteDirectaId);
+      const acuse = await guardarDocumentoDirecta(tx, {
+        expedienteId,
+        invitadoId: invitado?.id,
+        tipo,
+        mimeType,
+        nombre: `acuse-readjudicacion-cd.${extension}`,
+        contenido: archivo.buffer,
+        createdBy: user.id,
+      });
+      await tx.decaimientoFase4.update({
+        where: { id: ciclo.id },
+        data: {
+          acuseSubsiguienteDirectaId: acuse.id,
+          fechaEfectivaSubsiguienteDirecta: fechaEfectiva,
+          updatedBy: user.id,
+        },
+      });
+    });
     return this.fase4.getEstado(expedienteId, user);
   }
 
@@ -509,6 +655,14 @@ export class DecaimientoService {
     if (!ciclo.fecNotificacionReadjudicacion) {
       throw new BadRequestException(
         'Primero debe notificarse la adjudicación a la siguiente opción.',
+      );
+    }
+    if (
+      expediente.esDirecta &&
+      (!ciclo.acuseSubsiguienteDirectaId || !ciclo.fechaEfectivaSubsiguienteDirecta)
+    ) {
+      throw new ConflictException(
+        'Adjunte el acuse firmado y registre la fecha efectiva de notificación al subsiguiente.',
       );
     }
 
@@ -608,6 +762,9 @@ export class DecaimientoService {
    */
   async desellar(expedienteId: string, user: UsuarioActual) {
     const expediente = await this.fase4.cargarExpediente(expedienteId, user);
+    if (expediente.esDirecta) {
+      throw new ConflictException('El cierre desierto de Contratación Directa es definitivo.');
+    }
     if (!expediente.selladoFase4At) {
       throw new BadRequestException('El expediente no está sellado.');
     }
@@ -687,6 +844,17 @@ export class DecaimientoService {
       where: { enteId, activo: true, deletedAt: null },
       select: { fecha: true, fechaRecurrente: true, esRecurrente: true },
     });
+  }
+
+  private async invalidarAcuseSubsiguiente(
+    tx: Parameters<Parameters<PrismaService['$transaction']>[0]>[0],
+    acuseId: string | null | undefined,
+  ) {
+    if (acuseId)
+      await tx.contratacionDirectaDocumento.update({
+        where: { id: acuseId },
+        data: { estaDesactualizado: true },
+      });
   }
 
   /** Marca desactualizados los documentos de un ciclo que dejaron de valer. */

@@ -1,0 +1,542 @@
+import {
+  formatCurrencyVE,
+  formatDateToSpanishLong,
+  formatToDDMMYYYY,
+} from '../../common/utils/date-formatter.util';
+import { cifraEnLetras } from '../../common/utils/numero-a-letras.util';
+import { condicionesDe, expandirBloques } from '../../formalizacion-fase4/bloques-contrato';
+import {
+  ordenarClausulas,
+  ordinalClausula,
+} from '../../formalizacion-fase4/documentos-fase4.mapper';
+import { aTextoPlano, renderizarPildoras } from '../../formalizacion-fase4/pildoras.util';
+import { resolverTokensFase1 } from '../../formalizacion-fase4/tokens-contrato.resolver';
+import type { DatosDirecta, ModulosDirecta } from '../contratacion-directa.reglas';
+import { SIN_DATO } from './plantilla-directa';
+
+/**
+ * Datos de los documentos de la Fase 1 de Contratación Directa, según las
+ * "Automatizaciones Fase 1 CD" de la documentación. Cada función devuelve el
+ * diccionario de su plantilla; las comunes comparten encabezado, firmas y montos.
+ */
+
+const IVA = 0.16;
+
+export interface InvitadoDocumento {
+  razonSocial: string;
+  rif: string;
+  representante: string;
+  correo: string;
+  capacidadEspecial: string;
+  justificacion: string;
+}
+
+export interface ItemPresupuestoDocumento {
+  descripcion: string;
+  unidad: string;
+  cantidad: number;
+  precioUnitario: number;
+  partida: string;
+}
+
+export interface MiembroDocumento {
+  nombre: string;
+  cedula: string;
+  tipo: string;
+  area: string;
+}
+
+export interface ContextoFase1 {
+  expediente: {
+    codigoNomenclatura: string;
+    descripcionObjeto: string;
+    numeralCausal: string | null;
+    tipoContratacion: string;
+    valorUcauBase: number;
+    valorUcau: number | null;
+    montoEstimadoBs: number;
+    firmaComoDelegado: boolean;
+  };
+  ente: {
+    nombre: string | null;
+    rif: string | null;
+    ciudad: string | null;
+    organoAdscripcion: string | null;
+  };
+  autoridad: {
+    nombreCompletoAutoridad: string;
+    cedulaAutoridad: string;
+    cargoOficialAutoridad: string;
+    datosDesignacionAutoridad: string | null;
+    nombreCompletoDelegado: string | null;
+    cedulaDelegado: string | null;
+    cargoOficialDelegado: string | null;
+    datosDesignacionDelegado: string | null;
+  } | null;
+  unidadUsuaria: { nombre: string; responsable: string; cargo: string } | null;
+  unidadContratante: {
+    nombre: string;
+    responsable: string;
+    cedula: string | null;
+    cargo: string;
+    designacion: string | null;
+  } | null;
+  miembrosComision: MiembroDocumento[];
+  modulos: ModulosDirecta;
+  invitados: InvitadoDocumento[];
+  presupuesto: ItemPresupuestoDocumento[];
+  requiereComision: boolean;
+  aplicaCrs: boolean;
+  requiereExclusividad: boolean;
+  /** Lo sincronizado en `tb_fase_preparatoria`, para resolver las variables de las cláusulas. */
+  fasePreparatoria: Record<string, unknown> | null;
+}
+
+// ── Ayudantes ─────────────────────────────────────────────────────────────
+
+const txt = (valor: unknown) =>
+  typeof valor === 'string' && valor.trim()
+    ? valor.trim()
+    : typeof valor === 'number'
+      ? String(valor)
+      : SIN_DATO;
+const fecha = (valor: unknown) => (valor ? formatToDDMMYYYY(valor as string) : SIN_DATO);
+const bs = (monto: number) => formatCurrencyVE(monto);
+const si = (valor: unknown) => valor === true;
+/** Texto de un valor guardado; un objeto o lista no se convierte en texto. */
+const cadena = (valor: unknown): string =>
+  typeof valor === 'string' ? valor : typeof valor === 'number' ? String(valor) : '';
+
+function datosDe(ctx: ContextoFase1, modulo: keyof ModulosDirecta): DatosDirecta {
+  return ctx.modulos[modulo]?.datos ?? {};
+}
+
+/** Quita acentos y pasa a minúsculas, para reconocer criterios por su nombre. */
+function normalizar(valor: unknown): string {
+  return cadena(valor).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+}
+
+interface CriterioLeido {
+  id: string;
+  nombre: string;
+  descripcion: string;
+  pregunta: string;
+  activo: boolean;
+  tieneModelo: boolean;
+  crudo: Record<string, unknown>;
+}
+
+function criteriosDe(datos: DatosDirecta): CriterioLeido[] {
+  const lista = Array.isArray(datos.criterios) ? (datos.criterios as unknown[]) : [];
+  return lista.map((valor) => {
+    const c = (valor && typeof valor === 'object' ? valor : {}) as Record<string, unknown>;
+    return {
+      id: cadena(c.id),
+      nombre: cadena(c.nombre).trim(),
+      descripcion: cadena(c.descripcion).trim(),
+      pregunta: cadena(c.pregunta).trim(),
+      activo: c.activo !== false,
+      tieneModelo: Boolean(c.modeloEjemploId || c.modeloId || c.soporteId),
+      crudo: c,
+    };
+  });
+}
+
+/**
+ * Los criterios predeterminados se reconocen por su identificador o por su nombre:
+ * el frontend define los identificadores, y así un cambio de nombre no deja un
+ * recaudo fuera del documento. Lo que no se reconoce cuenta como personalizado.
+ */
+function clasificar<C extends string>(
+  criterios: CriterioLeido[],
+  reglas: Record<C, RegExp>,
+): { encontrados: Record<C, boolean>; otros: CriterioLeido[] } {
+  const encontrados = Object.fromEntries(Object.keys(reglas).map((k) => [k, false])) as Record<
+    C,
+    boolean
+  >;
+  const otros: CriterioLeido[] = [];
+  for (const criterio of criterios.filter((c) => c.activo)) {
+    const clave = `${normalizar(criterio.id)} ${normalizar(criterio.nombre)}`;
+    const tipo = (Object.keys(reglas) as C[]).find((k) => reglas[k].test(clave));
+    if (tipo) encontrados[tipo] = true;
+    else otros.push(criterio);
+  }
+  return { encontrados, otros };
+}
+
+// El orden importa: el RNC antes que el RIF, porque ambos dicen "registro".
+const RECAUDOS_LEGALES = {
+  mod_certificado_rnc_cd: /\brnc\b|nacional de contratistas/,
+  mod_copia_rif_vigente_cd: /\brif\b|informacion fiscal/,
+  mod_carta_manifestacion_voluntad_cd: /manifestacion|voluntad/,
+  mod_ci_rep_legal_cd: /cedula|\bci\b|identidad/,
+  mod_solvencia_laboral_cd: /solvencia/,
+  mod_declaracion_socios_no_inhabilitados_cd: /socios|inhabilitad/,
+  mod_declaracion_no_deudas_ente_cd: /deuda|obligaciones exigibles/,
+  mod_declaracion_no_impedimentos_lcp_cd: /impedimento/,
+  mod_declaracion_conocimiento_lugar_cd: /conocimiento del lugar|lugar/,
+};
+const CRITERIOS_FINANCIEROS = {
+  integridad_capital_cd: /capital|integridad/,
+  suficiencia_capacidad_cd: /suficiencia|capacidad financiera/,
+};
+const CRITERIOS_TECNICOS = {
+  correspondencia_tecnica_cd: /correspondencia|\btdr\b/,
+  experiencia_comprobada_cd: /experiencia/,
+  capacidad_operativa_cd: /capacidad|operativ/,
+};
+
+const SITUACION_PAC: Record<string, string> = {
+  CONTEMPLADA: 'Contemplada en el PAC',
+  REPROGRAMADA: 'Incorporada mediante reprogramación',
+  NO_CONTEMPLADA: 'No contemplada inicialmente',
+};
+
+/** Montos del presupuesto: el subtotal es la suma sin IVA, el total le suma el 16 %. */
+export function montosPresupuesto(items: ItemPresupuestoDocumento[]) {
+  const subtotal = items.reduce(
+    (suma, item) => suma + Math.round(item.cantidad * item.precioUnitario * 100) / 100,
+    0,
+  );
+  const iva = Math.round(subtotal * IVA * 100) / 100;
+  return { subtotal, iva, total: Math.round((subtotal + iva) * 100) / 100 };
+}
+
+/** Partidas sin repetir, con la coma que pide la plantilla entre ellas. */
+function partidas(items: ItemPresupuestoDocumento[]) {
+  const unicas = [...new Set(items.map((i) => i.partida.trim()).filter(Boolean))];
+  return unicas.map((codigo, i) => ({
+    codigo_partida_cd: i < unicas.length - 1 ? `${codigo}, ` : codigo,
+  }));
+}
+
+function firmante(ctx: ContextoFase1) {
+  const a = ctx.autoridad;
+  const delegado = ctx.expediente.firmaComoDelegado;
+  return {
+    nombre: txt(delegado ? a?.nombreCompletoDelegado : a?.nombreCompletoAutoridad),
+    cedula: txt(delegado ? a?.cedulaDelegado : a?.cedulaAutoridad),
+    cargo: txt(delegado ? a?.cargoOficialDelegado : a?.cargoOficialAutoridad),
+    designacion: txt(delegado ? a?.datosDesignacionDelegado : a?.datosDesignacionAutoridad),
+  };
+}
+
+/** Encabezado, actores y montos que repiten casi todos los documentos. */
+function comunes(ctx: ContextoFase1) {
+  const { expediente: e, ente, unidadUsuaria: uu, unidadContratante: uc } = ctx;
+  const ap = datosDe(ctx, 'actividades-previas');
+  const montos = montosPresupuesto(ctx.presupuesto);
+  return {
+    cod_nomenclatura_proceso_cd: txt(e.codigoNomenclatura),
+    desc_objeto_contratacion_cd: txt(e.descripcionObjeto),
+    numeral_causal_procedencia_cd: txt(e.numeralCausal),
+    nom_ente_contratante: txt(ente.nombre),
+    loc_ciudad_ente: txt(ente.ciudad),
+
+    nom_unidad_usuaria: txt(uu?.nombre),
+    nom_responsable_unidad_usuaria: txt(uu?.responsable),
+    cargo_responsable_unidad_usuaria: txt(uu?.cargo),
+
+    nom_unidad_contratante: txt(uc?.nombre),
+    nom_responsable_unidad_contratante: txt(uc?.responsable),
+    cedula_respo_unidad_contratante: txt(uc?.cedula),
+    cargo_responsable: txt(uc?.cargo),
+    datos_designacion_unidad_contratante: txt(uc?.designacion),
+
+    valor_ucau_base: bs(e.valorUcauBase),
+    valor_ucau: e.valorUcau ? bs(e.valorUcau) : SIN_DATO,
+    monto_estimado_bs: bs(e.montoEstimadoBs),
+    sub_total_cd: bs(montos.subtotal),
+    iva_sub_total_cd: bs(montos.iva),
+    monto_total_renglon_cd: bs(montos.total),
+    partidas_cd: partidas(ctx.presupuesto),
+
+    // Actividades Previas, que alimentan casi todos los documentos
+    num_punto_cuenta_cd: txt(ap.numeroPuntoCuenta),
+    fec_emision_ptoc_cd: fecha(ap.fechaPuntoCuenta),
+    hechos_causal_cd: txt(ap.hechos),
+    descarte_competitivas_cd: txt(ap.imposibilidadCompetitiva),
+    num_certificacion_presupuestaria_cd: txt(ap.certificacionPresupuestaria),
+    fec_estudio_mercado_cd: fecha(ap.fechaEstudioMercado),
+    situacion_pac_cd: SITUACION_PAC[String(ap.situacionPac)] ?? txt(ap.situacionPac),
+    almacen_bienes_cd: e.tipoContratacion === 'BIENES',
+    nro_inexistencia_almacen_cd: txt(ap.instrumentoInventario),
+
+    proveedores_sugeridos_cd: ctx.invitados.map((i) => ({
+      nombre_proveedor_sugerido_cd: txt(i.razonSocial),
+      rif_proveedor_sugerido_cd: txt(i.rif),
+    })),
+  };
+}
+
+// ── Documentos ────────────────────────────────────────────────────────────
+
+/** Requerimiento Técnico y Justificación (Actividades Previas). */
+export function datosActividadesPrevias(ctx: ContextoFase1) {
+  const ap = datosDe(ctx, 'actividades-previas');
+  const tipo = ctx.expediente.tipoContratacion;
+  return {
+    ...comunes(ctx),
+    fuera_pac_cd: String(ap.situacionPac) !== 'CONTEMPLADA',
+    justificacion_fuera_pac_cd: txt(ap.justificacionFueraPac),
+    certificacion_no_fraccionamiento_cd: txt(ap.justificacionNoFraccionamiento),
+    necesidad_tecnica_cd: txt(ap.necesidad),
+    especificaciones_y_calidad_cd: txt(ap.caracteristicas),
+    proyecto_obras_cd: tipo === 'OBRAS',
+    num_proyecto_ingenieria_cd: txt(ap.proyectoIngenieria),
+    ventajas_contratacion_cd: txt(ap.ventajas),
+    analisis_correspondencia_cd: txt(ap.analisisJuridico),
+    exclusividad_aplica_cd: ctx.requiereExclusividad,
+    justificacion_exclusividad_cd: txt(ap.justificacionExclusividad),
+    supervision_contrato_cd: txt(ap.supervision),
+    // La justificación y el conflicto de interés se registran por proveedor.
+    justificacion_seleccion_cd: ctx.invitados.length
+      ? ctx.invitados.map((i) => `${i.razonSocial}: ${i.justificacion}`).join('\n')
+      : SIN_DATO,
+    conflicto_interes_cd: ctx.invitados.length
+      ? 'Se certifica la ausencia de conflicto de intereses con los proveedores sugeridos, según la declaración jurada consignada por cada uno.'
+      : SIN_DATO,
+  };
+}
+
+/** Punto de Cuenta y Acto Motivado de inicio del procedimiento. */
+export function datosPuntoCuenta(ctx: ContextoFase1) {
+  const f = firmante(ctx);
+  return {
+    ...comunes(ctx),
+    nombre_firmante_cd: f.nombre,
+    cedula_firmante_cd: f.cedula,
+    cargo_firmante_cd: f.cargo,
+    designacion_firmante_cd: f.designacion,
+    aplica_delegacion_cd: ctx.expediente.firmaComoDelegado,
+    supera_umbral_comision_cd: ctx.requiereComision,
+  };
+}
+
+/** Oficio de Remisión a la Comisión de Contrataciones. */
+export function datosRemisionComision(ctx: ContextoFase1) {
+  const ic = datosDe(ctx, 'intervencion-comision');
+  const anexos = Array.isArray(ic.anexos)
+    ? (ic.anexos as unknown[]).map((a) => String(a).trim()).filter(Boolean)
+    : [];
+  return {
+    ...comunes(ctx),
+    num_memorando_remision_cd: txt(ic.numeroRemision),
+    fec_memorando_remision_cd: fecha(ic.fechaRemision),
+    anexos_remision_comision_cd: anexos.length ? anexos.map((a) => `- ${a}`).join('\n') : SIN_DATO,
+  };
+}
+
+/** Informe de Opinión de la Comisión de Contrataciones. */
+export function datosOpinionComision(ctx: ContextoFase1) {
+  const ic = datosDe(ctx, 'intervencion-comision');
+  const miembro = (area: string) =>
+    ctx.miembrosComision.find(
+      (m) => m.area === area && ['MIEMBRO_PRINCIPAL', 'SECRETARIO', 'COORDINADOR'].includes(m.tipo),
+    ) ?? ctx.miembrosComision.find((m) => m.area === area);
+  const firma = (area: string) => {
+    const m = miembro(area);
+    return { nombre: txt(m?.nombre), cedula: txt(m?.cedula) };
+  };
+  const juridica = firma('AREA_JURIDICA');
+  const economica = firma('AREA_ECONOMICA_FINANCIERA');
+  const tecnica = firma('AREA_TECNICA');
+  const secretaria = firma('SECRETARIO_A');
+  return {
+    ...comunes(ctx),
+    num_opinion_comision_cd: txt(ic.numeroOpinion),
+    fec_opinion_comision_cd: fecha(ic.fechaOpinion),
+    sentido_opinion_comision_cd: ic.sentido === 'NO_FAVORABLE' ? 'NO FAVORABLE' : 'FAVORABLE',
+    nom_completo_miembro_juridica: juridica.nombre,
+    cedula_miembro_juridica: juridica.cedula,
+    nom_completo_miembro_economica: economica.nombre,
+    cedula_miembro_economica: economica.cedula,
+    nom_completo_miembro_tecnica: tecnica.nombre,
+    cedula_miembro_tecnica: tecnica.cedula,
+    nom_completo_miembro_secretaria: secretaria.nombre,
+    cedula_miembro_secretaria: secretaria.cedula,
+  };
+}
+
+/** Acta de Inicio del procedimiento. */
+export function datosActaInicio(ctx: ContextoFase1) {
+  const acta = datosDe(ctx, 'acta-inicio-invitacion');
+  const verificacion = fecha(acta.fechaVerificacionRnc);
+  return {
+    ...comunes(ctx),
+    fec_suscripcion_acta_cd: acta.fechaActa
+      ? formatDateToSpanishLong(acta.fechaActa as string)
+      : SIN_DATO,
+    funcionario_solicita_oferta_cd: txt(acta.funcionario),
+    proveedores_sugeridos_cd: ctx.invitados.map((i) => ({
+      nombre_proveedor_sugerido_cd: txt(i.razonSocial),
+      rif_proveedor_sugerido_cd: txt(i.rif),
+      fec_verificacion_rnc_cd: verificacion,
+      condiciones_capacidad_proveedor_sugerido_cd: txt(i.capacidadEspecial),
+    })),
+  };
+}
+
+/** Invitación a presentar oferta: un documento por proveedor. */
+export function datosInvitacion(ctx: ContextoFase1, invitado: InvitadoDocumento) {
+  const acta = datosDe(ctx, 'acta-inicio-invitacion');
+  const ag = datosDe(ctx, 'aspectos-generales');
+  return {
+    ...comunes(ctx),
+    representante_proveedor_sugerido_cd: txt(invitado.representante),
+    nombre_proveedor_sugerido_cd: txt(invitado.razonSocial),
+    rif_proveedor_sugerido_cd: txt(invitado.rif),
+    correo_proveedor_sugerido_cd: txt(invitado.correo),
+    // Sin un campo propio, la invitación se fecha con el acta, que es cuando se emite.
+    fec_envio_invitacion_cd: fecha(acta.fechaEnvioInvitacion ?? acta.fechaActa),
+    lapso_aclaratorias_cd:
+      acta.inicioAclaratorias && acta.finAclaratorias
+        ? `del ${fecha(acta.inicioAclaratorias)} al ${fecha(acta.finAclaratorias)}`
+        : SIN_DATO,
+    fec_limite_modificaciones_cd: fecha(acta.fechaLimiteModificaciones),
+    dias_validez_oferta_cd: txt(acta.diasValidezOferta),
+    fec_recepcion_oferta_cd: fecha(acta.fechaCierreOfertas),
+    hora_limite_entrega_oferta_cd: txt(acta.horaCierreOfertas),
+    lugar_recepcion_oferta_cd: txt(acta.lugarRecepcion),
+    dias_evaluacion_cd: txt(acta.diasEvaluacion),
+    requiere_garantia_laboral_cd: si(ag.requiereGarantiaLaboral),
+  };
+}
+
+/** Condiciones de la Contratación (el "pliego" de la Contratación Directa). */
+export function datosCondiciones(ctx: ContextoFase1) {
+  const acta = datosDe(ctx, 'acta-inicio-invitacion');
+  const ag = datosDe(ctx, 'aspectos-generales');
+  const legalDatos = datosDe(ctx, 'calificacion-legal');
+  const razonabilidad = datosDe(ctx, 'razonabilidad-economica');
+  const f = firmante(ctx);
+
+  const legal = clasificar(criteriosDe(legalDatos), RECAUDOS_LEGALES);
+  const financiera = clasificar(
+    criteriosDe(datosDe(ctx, 'calificacion-financiera')),
+    CRITERIOS_FINANCIEROS,
+  );
+  const tecnica = clasificar(criteriosDe(datosDe(ctx, 'calificacion-tecnica')), CRITERIOS_TECNICOS);
+  const otrosEvaluacion = criteriosDe(razonabilidad).filter((c) => c.activo);
+
+  const normativas = Array.isArray(ag.normativas)
+    ? (ag.normativas as unknown[]).map((n) => String(n).trim()).filter(Boolean)
+    : [];
+  const complementarias = cadena(ag.normativaComplementaria)
+    .split(/\r?\n/)
+    .map((n) => n.trim())
+    .filter(Boolean);
+
+  // Las cláusulas salen con el dato de la Fase 1; lo que llega en la Fase 4 queda como línea.
+  const valores = resolverTokensFase1({
+    descripcionObjeto: ctx.expediente.descripcionObjeto,
+    codigoNomenclatura: ctx.expediente.codigoNomenclatura,
+    ente: ctx.ente,
+    unidadUsuaria: { nombreUnidadUsuaria: ctx.unidadUsuaria?.nombre ?? null },
+    fasePreparatoria: ctx.fasePreparatoria,
+  });
+  const bloques = condicionesDe(ctx.fasePreparatoria ?? {});
+  const clausulas = Array.isArray(datosDe(ctx, 'modelo-contrato').clauses)
+    ? (datosDe(ctx, 'modelo-contrato').clauses as Record<string, unknown>[])
+    : [];
+
+  const montoCivil = Number(ag.montoResponsabilidadCivilBs);
+  const civil = si(ag.polizaResponsabilidadCivil);
+
+  return {
+    ...comunes(ctx),
+
+    normativa_general: normativas.length ? normativas.join('\n') : SIN_DATO,
+    normativa_legal_cd: complementarias.map((n) => ({ normativa_legal_cd: n })),
+    aplica_emergencia_cd: String(ctx.expediente.numeralCausal).trim() === '4',
+
+    fec_limite_entrega_oferta_cd: fecha(acta.fechaCierreOfertas),
+    hora_limite_entrega_oferta_cd: txt(acta.horaCierreOfertas),
+    lugar_recepcion_oferta_cd: txt(acta.lugarRecepcion),
+    dias_validez_oferta_cd: txt(acta.diasValidezOferta),
+
+    // Sobre único: recaudos legales
+    ...legal.encontrados,
+    sustituto_dj_rif_vigente_cd:
+      legal.encontrados.mod_copia_rif_vigente_cd && si(legalDatos.permiteDeclaracionRif),
+    sustituto_dj_certificado_rnc_cd:
+      legal.encontrados.mod_certificado_rnc_cd && si(legalDatos.permiteDeclaracionRnc),
+    desc_otro_recaudo_sobre1_cd: legal.otros.map((c) => ({
+      desc_otro_recaudo_sobre1_cd: c.nombre,
+    })),
+    modelo_otro_recaudo_sobre1_cd: legal.otros
+      .filter((c) => c.tieneModelo)
+      // La plantilla imprime cada modelo con la misma marca de la lista de recaudos.
+      .map((c) => ({ desc_otro_recaudo_sobre1_cd: c.nombre })),
+
+    // Calificación financiera y técnica (pasa / no pasa)
+    ...financiera.encontrados,
+    otro_criterio_calif_finan_cd: financiera.otros.map((c) => ({
+      aspecto_evaluar_finan_cd: txt(c.nombre),
+      definicion_tecnica_finan_cd: txt(c.descripcion),
+      criterio_aprobacion_finan_cd: txt(c.pregunta),
+    })),
+    ...tecnica.encontrados,
+    otro_criterio_calif_tecn_cd: tecnica.otros.map((c) => ({
+      aspecto_evaluar_tecn_cd: txt(c.nombre),
+      definicion_tecnica_tecn_cd: txt(c.descripcion),
+      criterio_aprobacion_tecn_cd: txt(c.pregunta),
+    })),
+
+    // Razonabilidad económica
+    margen_desviacion_aceptable_cd: txt(razonabilidad.margenDesviacion),
+    otro_criterio_eval_cd: otrosEvaluacion.map((c) => ({
+      nivel_analisis_eval_cd: txt(c.crudo.nivel ?? c.nombre),
+      criterio_evaluado_eval_cd: txt(c.crudo.criterio ?? c.descripcion),
+      parametro_aprobacion_eval_cd: txt(c.crudo.parametro ?? c.pregunta),
+      dictamen_matriz_eval_cd: txt(c.crudo.dictamen),
+    })),
+
+    // Moneda, CRS y garantías
+    moneda_diferente_cd: si(ag.monedaDiferente),
+    moneda_nacional_cd: !si(ag.monedaDiferente),
+    nom_moneda_extranjera_cd: txt(ag.moneda),
+    aplica_crs_cd: ctx.aplicaCrs,
+    porcentaje_responsabilidad_social_cd: txt(ag.porcentajeCrs),
+    forma_responsabilidad_social_cd: txt(ag.formaCrs),
+    porcentaje_fiel_cumplimiento_cd: txt(ag.porcentajeFielCumplimiento),
+    retencion_fiel_cumplimiento_cd: si(ag.retencionFielCumplimiento),
+    requiere_garantia_laboral_cd: si(ag.requiereGarantiaLaboral),
+    porcentaje_garantia_laboral_cd: txt(ag.porcentajeGarantiaLaboral),
+    retencion_fianza_laboral_cd: si(ag.requiereGarantiaLaboral) && si(ag.retencionFianzaLaboral),
+    poliza_responsabilidad_civil_cd: civil,
+    monto_responsabilidad_civil_bs_cd: civil && montoCivil > 0 ? bs(montoCivil) : SIN_DATO,
+    monto_responsabilidad_civil_bs_letras_cd:
+      civil && montoCivil > 0 ? cifraEnLetras(montoCivil) : SIN_DATO,
+    porcentaje_responsabilidad_civil_cd: txt(ag.porcentajeResponsabilidadCivil),
+    anticipo_contrato_cd: si(ag.anticipoContrato),
+    porcentaje_anticipo_cd: txt(ag.porcentajeAnticipo),
+
+    // Anexo: presupuesto base
+    items_presupuesto_cd: ctx.presupuesto.map((i, n) => ({
+      numero_item_cd: String(n + 1),
+      descripcion_item_cd: txt(i.descripcion),
+      codigo_partida_cd: txt(i.partida),
+      unidad_medida_cd: txt(i.unidad),
+      cantidad_requerida_cd: formatCurrencyVE(i.cantidad),
+      precio_unitario_estimado_cd: bs(i.precioUnitario),
+      total_items_cd: bs(Math.round(i.cantidad * i.precioUnitario * 100) / 100),
+    })),
+
+    // Firma de la Máxima Autoridad o su delegado
+    nom_completo_autoridad: f.nombre,
+    cedula_autoridad: f.cedula,
+    cargo_oficial_autoridad: f.cargo,
+    datos_designacion_autoridad: f.designacion,
+
+    // Anexo: modelo de contrato
+    clausulas_custom_cd: ordenarClausulas(clausulas).map((c, i) => ({
+      num_clausula_custom_cd: ordinalClausula(i + 1),
+      titulo_clausula_custom_cd: cadena(c.titulo).trim().toLocaleUpperCase('es') || SIN_DATO,
+      cuerpo_clausula_custom_cd: aTextoPlano(
+        renderizarPildoras(expandirBloques(cadena(c.cuerpoHtml), bloques), valores, 'VALOR'),
+      ),
+    })),
+  };
+}

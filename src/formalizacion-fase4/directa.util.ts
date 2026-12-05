@@ -1,0 +1,201 @@
+import { BadRequestException } from '@nestjs/common';
+import {
+  avisoAdjudicacionDirecta,
+  documentosFase3Directa,
+} from '../contratacion-directa/fase3.documentos';
+import type { DatosContratoDirectaDto } from './dto/contrato.dto';
+import { extraerTokenIds } from './pildoras.util';
+import { rangoPrelacion } from './prelacion-fase4.util';
+import { fechaLarga } from './tokens-contrato.resolver';
+import type { ClausulaContrato } from './types/fase4.types';
+
+export function fechaDirecta(value?: string): Date | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value < '1900-01-01') return null;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isNaN(date.getTime()) || !date.toISOString().startsWith(value) ? null : date;
+}
+
+export function notificacionEfectivaDirecta(
+  documentos: unknown,
+  evaluacionId: string,
+  ciclos: {
+    subsiguienteEvaluacionId: string | null;
+    acuseSubsiguienteDirectaId: string | null;
+    fechaEfectivaSubsiguienteDirecta: Date | null;
+  }[],
+): Date | null {
+  const ultima = ciclos.findLast((c) => c.subsiguienteEvaluacionId === evaluacionId);
+  if (ultima)
+    return ultima.acuseSubsiguienteDirectaId ? ultima.fechaEfectivaSubsiguienteDirecta : null;
+  const aviso = avisoAdjudicacionDirecta(documentosFase3Directa(documentos), evaluacionId);
+  return aviso?.acuseId ? fechaDirecta(aviso.fechaEfectiva) : null;
+}
+
+export function datosContratoDirecta(value: unknown): DatosContratoDirectaDto {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as DatosContratoDirectaDto)
+    : {};
+}
+
+function limpiarVariables(variables: DatosContratoDirectaDto['variables']) {
+  const registro = Object.create(null) as Record<string, string>;
+  const entradas = Object.entries(variables ?? {});
+  if (entradas.length > 200)
+    throw new BadRequestException('El contrato contiene demasiadas variables.');
+  for (const [k, v] of entradas) {
+    if (!/^[a-z][a-z0-9_]{0,119}$/.test(k) || typeof v !== 'string' || v.length > 2000) {
+      throw new BadRequestException(
+        'Las variables del contrato deben ser textos válidos de hasta 2000 caracteres.',
+      );
+    }
+    if (v.trim()) registro[k] = v.trim();
+  }
+  return registro;
+}
+
+export function prepararDatosContratoDirecta(dto: DatosContratoDirectaDto) {
+  for (const value of [dto.fechaFirma, dto.fechaConsultaRnc]) {
+    if (value && !fechaDirecta(value))
+      throw new BadRequestException('Indique una fecha válida para el contrato.');
+  }
+  return {
+    numeroContrato: dto.numeroContrato?.trim() || null,
+    fechaFirma: dto.fechaFirma ?? null,
+    rncHabilitado: dto.rncHabilitado ?? null,
+    fechaConsultaRnc: dto.fechaConsultaRnc ?? null,
+    nombreRepresentante: dto.nombreRepresentante?.trim() || null,
+    cedulaRepresentante: dto.cedulaRepresentante?.trim() || null,
+    cargoRepresentante: dto.cargoRepresentante?.trim() || null,
+    registroMercantil: dto.registroMercantil?.trim() || null,
+    variables: limpiarVariables(dto.variables),
+  };
+}
+
+export function tokensContratoDirecta(
+  base: Record<string, string | null>,
+  datos: DatosContratoDirectaDto,
+): Record<string, string | null> {
+  const tokens: Record<string, string | null> = { ...datos.variables, ...base };
+  // El modelo genérico contiene datos sin rellenar. Sus valores manuales se
+  // aplican solo cuando no existe un valor autoritativo del expediente.
+  for (const [id, valor] of Object.entries(datos.variables ?? {})) {
+    if (!base[id]) tokens[id] = valor;
+  }
+  for (const [id, valor] of Object.entries(base)) {
+    if (id.endsWith('_au_au') && valor) {
+      tokens[`${id.slice(0, -6)}_cd`] = valor;
+    }
+  }
+  const firma = fechaDirecta(datos.fechaFirma);
+  const rnc = fechaDirecta(datos.fechaConsultaRnc);
+  return {
+    ...tokens,
+    monto_fiel_cumplimiento_numeros_cd: base.monto_garantia_fiel_cumplimiento_numeros_au_au ?? null,
+    monto_fiel_cumplimiento_letras_cd: base.monto_garantia_fiel_cumplimiento_letras_au_au ?? null,
+    num_contrato_cd: datos.numeroContrato ?? null,
+    fec_suscripcion_contrato_cd: firma ? fechaLarga(firma) : null,
+    confirma_rnc_habilitado_firma_cd: datos.rncHabilitado ? 'Habilitado' : null,
+    fec_consulta_rnc_firma_cd: rnc ? fechaLarga(rnc) : null,
+    representante_contratista_au_au:
+      datos.nombreRepresentante ?? tokens.representante_contratista_au_au ?? null,
+    cedula_representante_au_au:
+      datos.cedulaRepresentante ?? tokens.cedula_representante_au_au ?? null,
+    registro_mercantil_au_au: datos.registroMercantil ?? tokens.registro_mercantil_au_au ?? null,
+    nombre_rep_legal_adjudicado_cd: datos.nombreRepresentante ?? null,
+    cedula_rep_legal_adjudicado_cd: datos.cedulaRepresentante ?? null,
+    cargo_rep_legal_adjudicado_cd: datos.cargoRepresentante ?? null,
+    datos_registro_mercantil_adjudicado_cd: datos.registroMercantil ?? null,
+  };
+}
+
+export function variablesContratoDirecta(
+  clauses: ClausulaContrato[],
+  tokens: Record<string, string | null>,
+): string[] {
+  // Una variable operativa marcada en el modelo debe resolverse antes de emitir.
+  // Los campos identificativos se muestran en su grupo estructurado.
+  const identificacion = new Set([
+    'num_contrato_cd',
+    'fec_suscripcion_contrato_cd',
+    'confirma_rnc_habilitado_firma_cd',
+    'fec_consulta_rnc_firma_cd',
+    'nombre_rep_legal_adjudicado_cd',
+    'cedula_rep_legal_adjudicado_cd',
+    'cargo_rep_legal_adjudicado_cd',
+    'datos_registro_mercantil_adjudicado_cd',
+  ]);
+  return [...new Set(clauses.flatMap((c) => extraerTokenIds(c.cuerpoHtml ?? '')))].filter(
+    (id) => !tokens[id]?.trim() && !identificacion.has(id),
+  );
+}
+
+export function exigirContratoDirectaCompleto(
+  datos: DatosContratoDirectaDto,
+  fechaNotificacion: Date | null,
+  faltantes: string[],
+) {
+  const firma = fechaDirecta(datos.fechaFirma);
+  const consulta = fechaDirecta(datos.fechaConsultaRnc);
+  if (!fechaNotificacion)
+    throw new BadRequestException('Falta el acuse efectivo de la adjudicación.');
+  if (!datos.numeroContrato || !firma)
+    throw new BadRequestException('Indique el número y la fecha de firma.');
+  if (datos.rncHabilitado !== true || !consulta) {
+    throw new BadRequestException(
+      'Confirme la habilitación en el RNC y la fecha de consulta. Si no está habilitado, tramite el decaimiento.',
+    );
+  }
+  if (firma < fechaNotificacion || consulta > firma) {
+    throw new BadRequestException(
+      'La firma debe ser posterior o igual a la notificación y la consulta RNC no puede ser posterior a la firma.',
+    );
+  }
+  if (
+    !datos.nombreRepresentante ||
+    !datos.cedulaRepresentante ||
+    !datos.cargoRepresentante ||
+    !datos.registroMercantil
+  ) {
+    throw new BadRequestException(
+      'Confirme nombre, cédula, cargo y registro mercantil de la representación.',
+    );
+  }
+  if (faltantes.length)
+    throw new BadRequestException(`Complete las variables del contrato: ${faltantes.join(', ')}.`);
+}
+
+export function reservasDirectaParcial(
+  dictamenes: unknown,
+  infractorId: string,
+  ciclos: {
+    infractorEvaluacionId: string;
+    subsiguienteEvaluacionId: string | null;
+    decision: string | null;
+  }[],
+): Set<string> {
+  const actuales = new Map<string, string[][]>();
+  if (!dictamenes || typeof dictamenes !== 'object' || Array.isArray(dictamenes)) return new Set();
+  const datos = dictamenes as Record<string, { adjudicado?: boolean; reservas?: string[] }>;
+  for (const [id, dictamen] of Object.entries(datos)) {
+    if (dictamen.adjudicado) actuales.set(id, [dictamen.reservas ?? []]);
+  }
+  for (const ciclo of ciclos) {
+    const lotes = actuales.get(ciclo.infractorEvaluacionId) ?? [];
+    actuales.delete(ciclo.infractorEvaluacionId);
+    if (ciclo.decision === 'SUBSIGUIENTE' && ciclo.subsiguienteEvaluacionId) {
+      actuales.set(ciclo.subsiguienteEvaluacionId, [
+        ...(actuales.get(ciclo.subsiguienteEvaluacionId) ?? []),
+        ...lotes,
+      ]);
+    }
+  }
+  // Un único adjudicatario subsiguiente debe poder asumir todos los lotes liberados.
+  const lotes = actuales.get(infractorId) ?? [];
+  return new Set(
+    (lotes.at(0) ?? []).filter((id) => lotes.every((reservas) => reservas.includes(id))),
+  );
+}
+
+export function enPrelacionDirecta(posicion: string | null) {
+  return rangoPrelacion(posicion) <= 3;
+}

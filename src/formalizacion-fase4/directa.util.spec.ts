@@ -1,0 +1,126 @@
+import PizZip from 'pizzip';
+import {
+  exigirContratoDirectaCompleto,
+  fechaDirecta,
+  notificacionEfectivaDirecta,
+  reservasDirectaParcial,
+  tokensContratoDirecta,
+  variablesContratoDirecta,
+} from './directa.util';
+import { crearContratoDirectaDocx } from './documentos-directa';
+import { FormalizacionFase4Service } from './formalizacion-fase4.service';
+import type { OferenteFase4 } from './types/fase4.types';
+import { condicionesDe } from './bloques-contrato';
+import { montoFielCumplimiento } from './tokens-contrato.resolver';
+
+const notificacion = fechaDirecta('2026-11-16');
+const datos = {
+  numeroContrato: 'CONT-CD-01',
+  fechaFirma: '2026-11-20',
+  rncHabilitado: true,
+  fechaConsultaRnc: '2026-11-20',
+  nombreRepresentante: 'Ana Pérez',
+  cedulaRepresentante: 'V-1234567',
+  cargoRepresentante: 'Presidenta',
+  registroMercantil: 'Registro 33 & 34',
+};
+
+describe('Formalización de Contratación Directa', () => {
+  it('no duplica el IVA del monto adjudicado al calcular fiel cumplimiento', () => {
+    expect(montoFielCumplimiento(116, 10, true)).toBeCloseTo(11.6);
+    expect(montoFielCumplimiento(116, 10)).toBeCloseTo(13.456);
+  });
+  it('exige fecha efectiva con acuse, orden cronológico y habilitación RNC', () => {
+    expect(() => exigirContratoDirectaCompleto(datos, null, [])).toThrow('acuse');
+    expect(() =>
+      exigirContratoDirectaCompleto({ ...datos, rncHabilitado: false }, notificacion, []),
+    ).toThrow('RNC');
+    expect(() =>
+      exigirContratoDirectaCompleto({ ...datos, fechaFirma: '2026-11-12' }, notificacion, []),
+    ).toThrow('posterior o igual');
+    expect(() => exigirContratoDirectaCompleto(datos, notificacion, [])).not.toThrow();
+    expect(fechaDirecta('2026-02-30')).toBeNull();
+  });
+
+  it('la readjudicación requiere su propio acuse y fecha efectiva', () => {
+    const documentos = [
+      { tipo: 'notificacion', evaluacionId: 'A', acuseId: 'acuse-a', fechaEfectiva: '2026-11-16' },
+    ];
+    expect(notificacionEfectivaDirecta(documentos, 'A', [])).toEqual(notificacion);
+    expect(
+      notificacionEfectivaDirecta(documentos, 'A', [
+        {
+          subsiguienteEvaluacionId: 'A',
+          acuseSubsiguienteDirectaId: null,
+          fechaEfectivaSubsiguienteDirecta: fechaDirecta('2026-11-19'),
+        },
+      ]),
+    ).toBeNull();
+    expect(
+      notificacionEfectivaDirecta(documentos, 'A', [
+        {
+          subsiguienteEvaluacionId: 'A',
+          acuseSubsiguienteDirectaId: 'acuse-re',
+          fechaEfectivaSubsiguienteDirecta: fechaDirecta('2026-11-19'),
+        },
+      ]),
+    ).toEqual(fechaDirecta('2026-11-19'));
+  });
+
+  it('solo admite una reserva que pueda asumir todos los lotes afectados', () => {
+    const dictamenes = {
+      A: { adjudicado: true, reservas: ['B', 'C'] },
+      B: { adjudicado: true, reservas: ['C', 'D'] },
+    };
+    const ciclos = [
+      { infractorEvaluacionId: 'A', decision: 'SUBSIGUIENTE', subsiguienteEvaluacionId: 'B' },
+    ];
+    expect(reservasDirectaParcial(dictamenes, 'B', ciclos)).toEqual(new Set(['C']));
+  });
+
+  it('corta la adjudicación total después de la tercera opción', () => {
+    const service = new FormalizacionFase4Service({} as never, {} as never);
+    const oferentes = [
+      ['A', 'Primera Opción', 'DECAIDO'],
+      ['B', 'Segunda Opción', 'DECAIDO'],
+      ['C', 'Tercera Opción', 'EN_DECAIMIENTO'],
+      ['D', 'Cuarta Opción', 'RESERVA'],
+    ].map(([evaluacionId, posicionPrelacion, estatus]) => ({
+      evaluacionId,
+      posicionPrelacion,
+      estatus,
+    })) as OferenteFase4[];
+    expect(service.candidatos(oferentes, 'TOTAL', 'C', { reservas: new Set() })).toEqual([]);
+  });
+
+  it('resuelve alias y genera un Word con el correlativo y todas las píldoras llenas', () => {
+    const clauses = [
+      {
+        titulo: 'Ejecución',
+        cuerpoHtml:
+          '<p><span class="contract-pill" data-token-id="evento_inicio_plazo_cd">[EVENTO]</span></p>',
+      },
+    ];
+    const base = { monto_garantia_fiel_cumplimiento_numeros_au_au: '100,00' };
+    const tokens = tokensContratoDirecta(base, datos);
+    expect(tokens.monto_fiel_cumplimiento_numeros_cd).toBe('100,00');
+    expect(variablesContratoDirecta(clauses, tokens)).toEqual(['evento_inicio_plazo_cd']);
+    const completos = tokensContratoDirecta(base, {
+      ...datos,
+      variables: {
+        evento_inicio_plazo_cd: 'Desde la firma',
+      },
+    });
+    expect(variablesContratoDirecta(clauses, completos)).toEqual([]);
+    const documento = crearContratoDirectaDocx(completos, clauses, {
+      bloques: condicionesDe(null),
+      firmas: {},
+      fechaFirma: '20 de noviembre de 2026',
+    });
+    const xml = new PizZip(documento).file('word/document.xml')?.asText();
+    expect(xml).toContain('CONT-CD-01');
+    expect(xml).toContain('Desde la firma');
+    expect(xml).toContain('Registro 33 &amp; 34');
+    expect(xml).not.toContain('[EVENTO]');
+  });
+});

@@ -1,0 +1,526 @@
+/** Recorrido HTTP contra API y base de semilla locales y aisladas. Deja expedientes para QA visual. */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { PrismaClient } from '@prisma/client';
+import PizZip from 'pizzip';
+import {
+  datosInvitadoDirecta,
+  dictamenesDirecta,
+  modulosFase1Directa,
+  presupuestoDirecta,
+  recepcionDirecta,
+} from '../../test/fixtures/contratacion-directa';
+import { crearPdfDirecta } from '../../src/contratacion-directa/contratacion-directa.documento';
+
+const base = new URL(process.env.DIRECTA_TEST_API_URL ?? 'http://127.0.0.1:4320');
+const db = new URL(process.env.DATABASE_URL ?? 'postgresql://missing@invalid/missing');
+const locales = ['localhost', '127.0.0.1'];
+assert(
+  locales.includes(base.hostname) && locales.includes(db.hostname),
+  'Use una API y una base PostgreSQL de pruebas locales.',
+);
+
+const prisma = new PrismaClient();
+const marca = randomUUID().slice(0, 8);
+let token = '';
+let pasos = 0;
+
+async function http<T>(
+  metodo: string,
+  ruta: string,
+  datos?: unknown,
+  rechazo?: number,
+): Promise<T> {
+  const multipart = datos instanceof FormData;
+  const response = await fetch(new URL(ruta, base), {
+    method: metodo,
+    headers: {
+      ...(token && { Authorization: `Bearer ${token}` }),
+      ...(datos !== undefined && !multipart && { 'Content-Type': 'application/json' }),
+    },
+    body: multipart ? datos : datos === undefined ? undefined : JSON.stringify(datos),
+  });
+  if (rechazo)
+    assert.equal(response.status, rechazo, `${metodo} ${ruta} · ${await response.clone().text()}`);
+  else
+    assert(
+      response.ok,
+      `${metodo} ${ruta} · HTTP ${response.status} · ${await response.clone().text()}`,
+    );
+  pasos += 1;
+  const binario = !response.headers.get('content-type')?.includes('json');
+  return (binario ? Buffer.from(await response.arrayBuffer()) : await response.json()) as T;
+}
+
+interface Documento {
+  id: string;
+  tipo: string;
+  nombre?: string;
+  acuseId?: string;
+  acuseMime?: string;
+}
+interface Invitado {
+  id: string;
+  razonSocial: string;
+  evaluacionId: string;
+  prelacion: number | null;
+}
+interface Preparacion {
+  invitados: Invitado[];
+  documentos: Documento[];
+  cerrada: boolean;
+}
+interface Adjudicacion {
+  documentos: Documento[];
+  oferentes: { evaluacionId: string }[];
+  cerradaAt: string | null;
+  gates: {
+    faseHabilitada: boolean;
+    puedeCerrar: boolean;
+    puedeDeclararDesierto: boolean;
+    puedeEmitirInforme: boolean;
+  };
+}
+interface Evaluacion {
+  invitados: Invitado[];
+  documentos: Documento[];
+  causalSugerida: number | null;
+  puedeAvanzar: boolean;
+  cerrada: boolean;
+  desierto: { causal: number } | null;
+}
+interface Formalizacion {
+  oferentes: { evaluacionId: string; estatus: string; fechaNotificacion: string | null }[];
+  gates: { faseHabilitada: boolean };
+  cicloActivo: { acuseSubsiguienteId: string | null } | null;
+}
+interface Contrato {
+  clauses: unknown[];
+  documentoId: string | null;
+}
+
+function archivo(pdf: Uint8Array<ArrayBuffer>, extras: Record<string, string>) {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(extras)) form.set(key, value);
+  form.set('archivo', new Blob([pdf], { type: 'application/pdf' }), 'soporte-prueba.pdf');
+  return form;
+}
+
+function esWord(buffer: Buffer) {
+  assert.equal(buffer.toString('ascii', 0, 2), 'PK', 'Se esperaba un archivo OOXML');
+}
+
+/** El Word salió de la plantilla de documentación y no quedó ninguna marca sin llenar. */
+function plantillaLlena(buffer: Buffer, nombre: string) {
+  const texto = new PizZip(buffer)
+    .file('word/document.xml')
+    ?.asText()
+    .replace(/<[^>]+>/g, '');
+  assert(texto, `${nombre}: sin document.xml`);
+  assert(!/\{[#/^]?[\w.]+\}/.test(texto), `${nombre}: quedaron marcas sin llenar`);
+  assert(!/\[object Object\]|undefined/.test(texto), `${nombre}: datos mal convertidos`);
+}
+
+async function preparar(
+  unidadId: string,
+  pdf: Uint8Array<ArrayBuffer>,
+  escenario = '',
+  numeroInvitados = 2,
+) {
+  const codigo = `E2E-CD-${marca}${escenario ? `-${escenario}` : ''}`;
+  const creado = await http<{ data: { expediente: { id: string } } }>(
+    'POST',
+    '/expedientes/borrador/contratacion-directa',
+    {
+      descripcionObjeto: 'Suministro de materiales para la prueba integral de Directa',
+      codigoNomenclatura: codigo,
+      tipoContratacion: 'BIENES',
+      montoEstimadoBs: 1000,
+      montoEstimadoDolar: 25,
+      valorUcauBase: 2500,
+      numeralCausalProcedenciaCd: '4',
+      causalProcedenciaCd: 'Causal de prueba de emergencia',
+      unidadContratanteId: unidadId,
+    },
+  );
+  const id = creado.data.expediente.id;
+  const cd = `/contratacion-directa/expedientes/${id}`;
+  const f4 = `/formalizacion-fase4/expediente/${id}`;
+  console.log(`Expediente de prueba ${id} (${codigo})`);
+
+  await http('POST', `${cd}/fase-1/documentos/CONDICIONES`, {}, 409);
+  const { id: especificaciones } = await http<{ id: string }>(
+    'POST',
+    `${cd}/fase-1/archivos`,
+    archivo(pdf, { uso: 'ESPECIFICACIONES' }),
+  );
+  const { id: soporte } = await http<{ id: string }>(
+    'POST',
+    `${cd}/fase-1/archivos`,
+    archivo(pdf, { uso: 'CONFLICTO' }),
+  );
+  const recaudo = !escenario
+    ? (
+        await http<{ id: string }>(
+          'POST',
+          `${cd}/fase-1/archivos`,
+          archivo(pdf, { uso: 'RECAUDO' }),
+        )
+      ).id
+    : null;
+  const baseModulos = modulosFase1Directa(especificaciones);
+  const modulos = recaudo
+    ? {
+        ...baseModulos,
+        'calificacion-legal': {
+          ...baseModulos['calificacion-legal'],
+          criterios: baseModulos['calificacion-legal'].criterios.map((c) => ({
+            ...c,
+            soporteId: recaudo,
+          })),
+        },
+      }
+    : baseModulos;
+  for (const [modulo, datos] of Object.entries(modulos)) {
+    await http('PUT', `${cd}/fase-1/modulos/${modulo}`, { estado: 'COMPLETADO', datos });
+  }
+  await http('POST', `${cd}/fase-1/presupuesto`, presupuestoDirecta);
+  let invitados: Invitado[] = [];
+  for (let i = 1; i <= numeroInvitados; i++) {
+    ({ invitados } = await http<Preparacion>(
+      'POST',
+      `${cd}/fase-1/invitados`,
+      datosInvitadoDirecta(soporte, i),
+    ));
+  }
+  for (const tipo of ['ACTIVIDADES_PREVIAS', 'PUNTO_CUENTA', 'CONDICIONES', 'ACTA_INICIO']) {
+    const { documentos } = await http<Preparacion>('POST', `${cd}/fase-1/documentos/${tipo}`, {});
+    const doc = documentos.find((d) => d.tipo === tipo);
+    assert(doc, `Documento ${tipo} sin referencia`);
+    if (!escenario) {
+      const contenido = await http<Buffer>('GET', `${cd}/documentos/${doc.id}`);
+      esWord(contenido);
+      plantillaLlena(contenido, tipo);
+      if (tipo === 'CONDICIONES') {
+        const zip = await http<Buffer>('GET', `${cd}/fase-1/condiciones.zip`);
+        esWord(zip);
+        const items = new PizZip(zip).files;
+        const archivos = Object.values(items)
+          .filter((item) => !item.dir)
+          .map((item) => item.name);
+        assert(doc.nombre && recaudo);
+        const esperados = [
+          doc.nombre,
+          `anexos/especificaciones-${especificaciones}-soporte-prueba.pdf`,
+          `anexos/recaudo-${recaudo}-soporte-prueba.pdf`,
+        ];
+        assert.deepEqual(
+          archivos.sort(),
+          esperados.sort(),
+          'El ZIP debe contener el Word y solo sus anexos',
+        );
+        assert.deepEqual(
+          items[doc.nombre].asNodeBuffer(),
+          contenido,
+          'El ZIP debe incluir la versión vigente de Condiciones',
+        );
+        for (const ruta of esperados.filter((f) => f.startsWith('anexos/'))) {
+          assert.deepEqual(items[ruta].asNodeBuffer(), Buffer.from(pdf));
+        }
+      }
+    }
+  }
+  for (const invitado of invitados)
+    await http('POST', `${cd}/fase-1/documentos/INVITACION`, { invitadoId: invitado.id });
+  if (!escenario) {
+    // Una invitación en Word por proveedor, juntas en un ZIP.
+    const paquete = new PizZip(await http<Buffer>('GET', `${cd}/fase-1/invitaciones.zip`));
+    const invitaciones = Object.values(paquete.files).filter((item) => !item.dir);
+    assert.equal(invitaciones.length, invitados.length, 'Una invitación por proveedor');
+    for (const invitacion of invitaciones) {
+      esWord(invitacion.asNodeBuffer());
+      plantillaLlena(invitacion.asNodeBuffer(), invitacion.name);
+    }
+  }
+  assert((await http<Preparacion>('POST', `${cd}/fase-1/cerrar`)).cerrada);
+  return { id, cd, f4, invitados };
+}
+
+async function evaluar(cd: string, invitado: Invitado, monto: number, verificarCompuerta = false) {
+  const ruta = `${cd}/fase-2/invitados/${invitado.id}`;
+  await http('PUT', `${ruta}/recepcion`, recepcionDirecta(monto));
+  if (verificarCompuerta)
+    await http('PUT', `${ruta}/evaluacion/TECNICA`, dictamenesDirecta.TECNICA, 409);
+  for (const [etapa, datos] of Object.entries(dictamenesDirecta)) {
+    await http('PUT', `${ruta}/evaluacion/${etapa}`, datos);
+  }
+}
+
+async function verificarDesiertosFase2(unidadId: string, pdf: Uint8Array<ArrayBuffer>) {
+  const tipos = ['INFORME_DESIERTO_CD', 'RESOLUCION_DESIERTO_CD', 'NOTIFICACION_FIN_CD'];
+  for (const causal of [1, 2, 3]) {
+    const { id, cd, f4, invitados } = await preparar(
+      unidadId,
+      pdf,
+      `DES2-${causal}`,
+      causal === 1 ? 2 : 1,
+    );
+    const rutaInvitado = (invitado: Invitado) => `${cd}/fase-2/invitados/${invitado.id}`;
+    if (causal === 1) {
+      await http('PUT', `${rutaInvitado(invitados[0])}/recepcion`, {
+        estado: 'DECLINADA',
+        motivo: 'El invitado declinó expresamente.',
+      });
+      await http('PUT', `${rutaInvitado(invitados[1])}/recepcion`, {
+        estado: 'NO_RESPONDIO',
+        motivo: 'No se registró entrega en el lapso.',
+      });
+    } else if (causal === 2) {
+      await http('PUT', `${rutaInvitado(invitados[0])}/recepcion`, recepcionDirecta(900));
+      await http('PUT', `${rutaInvitado(invitados[0])}/evaluacion/LEGAL`, {
+        respuestas: { rif: false },
+        observaciones: 'El RIF no cumple la condición exigida.',
+      });
+      await http(
+        'PUT',
+        `${rutaInvitado(invitados[0])}/evaluacion/FINANCIERA`,
+        dictamenesDirecta.FINANCIERA,
+        409,
+      );
+    }
+    const antes = await http<Evaluacion>('GET', `${cd}/fase-2`);
+    assert.equal(antes.causalSugerida, causal === 3 ? null : causal);
+    assert.equal(antes.puedeAvanzar, false);
+    await http('POST', `${cd}/fase-2/cerrar`, undefined, 409);
+    const emision = {
+      causal,
+      justificacion:
+        'Motivación de la declaratoria redactada para una prueba sin efectos administrativos.',
+      informe: { numero: `INF-D2-${causal}-${marca}`, fecha: '2026-11-12' },
+      resolucion: { numero: `RES-D2-${causal}-${marca}`, fecha: '2026-11-13' },
+      notificacion: { numero: `NOT-D2-${causal}-${marca}`, fecha: '2026-11-14' },
+    };
+    await http('POST', `${cd}/fase-2/desierto`, { ...emision, causal: causal === 1 ? 2 : 1 }, 409);
+    await http(
+      'POST',
+      `${cd}/fase-2/desierto`,
+      {
+        ...emision,
+        resolucion: { ...emision.resolucion, fecha: '2026-11-11' },
+      },
+      400,
+    );
+    const desierto = await http<Evaluacion>('POST', `${cd}/fase-2/desierto`, emision);
+    assert.equal(desierto.cerrada, true);
+    assert.equal(desierto.desierto?.causal, causal);
+    assert.deepEqual(desierto.documentos.map((d) => d.tipo).sort(), [...tipos].sort());
+    for (const d of desierto.documentos)
+      esWord(await http<Buffer>('GET', `${cd}/documentos/${d.id}`));
+    assert.equal((await http<Adjudicacion>('GET', `${cd}/fase-3`)).gates.faseHabilitada, false);
+    assert.equal((await http<Formalizacion>('GET', f4)).gates.faseHabilitada, false);
+    await http('PATCH', `/expedientes/${id}/revertir-desierto`, undefined, 409);
+  }
+}
+
+async function verificarDesiertoFase3(unidadId: string, pdf: Uint8Array<ArrayBuffer>) {
+  const { id, cd, f4, invitados } = await preparar(unidadId, pdf, 'DES3');
+  for (const [indice, invitado] of invitados.entries())
+    await evaluar(cd, invitado, 900 + indice * 10);
+  await http('POST', `${cd}/fase-2/cerrar`);
+  const estado = await http<Adjudicacion>('PUT', `${cd}/fase-3/caracter`, { caracter: 'PARCIAL' });
+  const emision = {
+    motivacion:
+      'Ningún oferente puede cubrir los renglones aprobados para el procedimiento simulado.',
+    numeroInforme: `INF-D3-${marca}`,
+    fechaInforme: '2026-11-12',
+    numeroResolucion: `RES-D3-${marca}`,
+    fechaResolucion: '2026-11-13',
+    numeroNotificacion: `NOT-D3-${marca}`,
+    fechaNotificacion: '2026-11-14',
+  };
+  await http('POST', `${cd}/fase-3/desierto`, emision, 409);
+  for (const oferente of estado.oferentes) {
+    await http('PUT', `${cd}/fase-3/dictamenes/${oferente.evaluacionId}`, {
+      adjudicado: false,
+      causaNoAdjudicacion: 'No se acredita capacidad para el alcance requerido.',
+    });
+  }
+  const candidato = await http<Adjudicacion>('GET', `${cd}/fase-3`);
+  assert.equal(candidato.gates.puedeDeclararDesierto, true);
+  assert.equal(candidato.gates.puedeEmitirInforme, false);
+  await http('POST', `${cd}/fase-3/cerrar`, undefined, 409);
+  const cierre = await http<Adjudicacion>('POST', `${cd}/fase-3/desierto`, emision);
+  assert(cierre.cerradaAt, 'La declaratoria debe cerrar Fase 3');
+  assert.equal(cierre.gates.puedeDeclararDesierto, false);
+  assert.deepEqual(
+    cierre.documentos.map((d) => d.tipo),
+    ['informe-desierto', 'resolucion-desierto', 'notificacion-fin'],
+  );
+  for (const d of cierre.documentos)
+    esWord(await http<Buffer>('GET', `${cd}/fase-3/documentos/${d.id}/download`));
+  assert.equal((await http<Formalizacion>('GET', f4)).gates.faseHabilitada, false);
+  await http('PATCH', `/expedientes/${id}/revertir-desierto`, undefined, 409);
+}
+
+async function main() {
+  const sesion = await http<{ access_token: string; user: { ente: { id: string } } }>(
+    'POST',
+    '/auth/login',
+    {
+      email: process.env.DIRECTA_TEST_EMAIL ?? 'ejecutor@miranda.gob.ve',
+      password: process.env.DIRECTA_TEST_PASSWORD ?? 'miranda123',
+    },
+  );
+  token = sesion.access_token;
+  const unidad = await prisma.unidadContratante.findFirstOrThrow({
+    where: { enteId: sesion.user.ente.id, deletedAt: null },
+  });
+  const pdf = Uint8Array.from(
+    await crearPdfDirecta([
+      {
+        titulo: 'Soporte ficticio',
+        secciones: [
+          { titulo: 'Prueba', lineas: ['Documento de prueba sin efectos administrativos.'] },
+        ],
+      },
+    ]),
+  );
+  const { cd, f4, invitados } = await preparar(unidad.id, pdf);
+  for (const [indice, invitado] of invitados.entries()) {
+    await evaluar(cd, invitado, indice ? 900 : 980, true);
+  }
+  await http('POST', `${cd}/fase-2/cerrar`);
+  const fase2 = await http<{ invitados: Invitado[] }>('GET', `${cd}/fase-2`);
+  const primero = fase2.invitados.find((i) => i.id === invitados[1].id)!.evaluacionId;
+  const segundo = fase2.invitados.find((i) => i.id === invitados[0].id)!.evaluacionId;
+  const estadoF3 = await http<Adjudicacion>('GET', `${cd}/fase-3`);
+  assert.deepEqual(
+    estadoF3.oferentes.map((o) => o.evaluacionId),
+    [primero, segundo],
+    'Prelación por menor precio',
+  );
+  await http('PUT', `${cd}/fase-3/caracter`, { caracter: 'TOTAL' });
+  await http('PUT', `${cd}/fase-3/dictamenes/${primero}`, {
+    adjudicado: true,
+    montoBs: 900,
+    plazoDias: 30,
+    manoObraBs: 100,
+    cumplimientoTecnico: 'Cumple la ficha técnica',
+    capacidadOperativa: 'Existencias y despacho comprobados',
+  });
+  await http('POST', `${cd}/fase-3/documentos/informe`, {
+    numero: `INF-${marca}`,
+    fecha: '2026-11-12',
+    analisisPrecios: 'Precio comparado con el estudio de mercado',
+    justificacionEmergencia: 'Una unidad indispensable para atender la necesidad documentada',
+  });
+  await http('POST', `${cd}/fase-3/documentos/resolucion`, {
+    numero: `RES-${marca}`,
+    fecha: '2026-11-13',
+    motivacion: 'Se acoge la recomendación tras evaluar el expediente',
+  });
+  await http(
+    'POST',
+    `${cd}/fase-3/documentos/notificacion`,
+    { numero: `RESERVA-${marca}`, fecha: '2026-11-14', evaluacionId: segundo },
+    400,
+  );
+  const notificado = await http<Adjudicacion>('POST', `${cd}/fase-3/documentos/notificacion`, {
+    numero: `NOT-${marca}`,
+    fecha: '2026-11-14',
+    evaluacionId: primero,
+  });
+  for (const doc of notificado.documentos)
+    esWord(await http<Buffer>('GET', `${cd}/fase-3/documentos/${doc.id}/download`));
+  assert(!notificado.gates.puedeCerrar);
+  assert(!(await http<Formalizacion>('GET', f4)).gates.faseHabilitada);
+  const acuse = await http<Adjudicacion>(
+    'POST',
+    `${cd}/fase-3/notificaciones/${primero}/acuse`,
+    archivo(pdf, { fecha: '2026-11-16' }),
+  );
+  const aviso = acuse.documentos.find((d) => d.tipo === 'notificacion');
+  assert(aviso?.acuseId);
+  assert.equal(aviso.acuseMime, 'application/pdf');
+  assert.deepEqual(
+    await http<Buffer>('GET', `${cd}/documentos/${aviso.acuseId}`),
+    Buffer.from(pdf),
+  );
+  await http('POST', `${cd}/fase-3/cerrar`);
+
+  async function contratoDe(evaluacion: string, fechaFirma: string) {
+    const ruta = `${f4}/contratos/${evaluacion}`;
+    const precarga = await http<Contrato>('GET', ruta);
+    assert(precarga.clauses.length > 0, 'La precarga debe traer el modelo de Fase 1');
+    const datosDirecta = {
+      numeroContrato: `CONT-${marca}-${evaluacion.slice(0, 4)}`,
+      fechaFirma,
+      rncHabilitado: true,
+      fechaConsultaRnc: fechaFirma,
+      nombreRepresentante: 'Representante ficticio',
+      cedulaRepresentante: 'V-12345678',
+      cargoRepresentante: 'Representante legal',
+      registroMercantil: 'Registro, tomo y folio de prueba',
+    };
+    await http(
+      'POST',
+      `${ruta}/generar`,
+      { clauses: precarga.clauses, datosDirecta: { ...datosDirecta, rncHabilitado: false } },
+      400,
+    );
+    await http('PUT', ruta, { clauses: precarga.clauses, datosDirecta });
+    const contrato = await http<Contrato>('POST', `${ruta}/generar`, {
+      clauses: precarga.clauses,
+      datosDirecta,
+    });
+    assert(contrato.documentoId);
+    esWord(await http<Buffer>('GET', `${f4}/documentos/${contrato.documentoId}/download`));
+  }
+
+  await contratoDe(primero, '2026-11-17');
+  await http('POST', `${f4}/decaimientos`, { infractorEvaluacionId: primero });
+  const ciclo = `${f4}/decaimientos/activo`;
+  await http('PATCH', `${ciclo}/decision`, { decision: 'SUBSIGUIENTE' });
+  await http('PUT', `${ciclo}/certificado`, {
+    fechaNotificacionAdjudicacionIncumplidor: '2026-11-16',
+    fechaCertificacionIncumplimiento: '2026-11-18',
+    causalDecaimiento: 'RECHAZO EXPRESO',
+    montoReadjudicadoBs: 980,
+    plazoEjecucionSubsiguiente: 35,
+  });
+  await http('PUT', `${ciclo}/resolucion`, {
+    numResolucionDecaimiento: `RES-DEC-${marca}`,
+    fechaResolucionDecaimiento: '2026-11-19',
+  });
+  await http('POST', `${ciclo}/notificacion-infractor`, {
+    numOficioNotificacionDecaimiento: `OF-DEC-${marca}`,
+    fechaOficioNotificacionDecaimiento: '2026-11-20',
+  });
+  await http('POST', `${ciclo}/notificacion-subsiguiente`, {
+    numNotificacionAdjudicacionSubsiguiente: `NOT-R-${marca}`,
+    fechaNotificacionAdjudicacionSubsiguiente: '2026-11-23',
+  });
+  await http('POST', `${ciclo}/cerrar`, undefined, 409);
+  await http(
+    'POST',
+    `${ciclo}/notificacion-subsiguiente/acuse`,
+    archivo(pdf, { fecha: '2026-11-24' }),
+  );
+  const cerrado = await http<Formalizacion>('POST', `${ciclo}/cerrar`);
+  assert(cerrado.oferentes.some((o) => o.evaluacionId === segundo && o.estatus === 'ADJUDICADO'));
+  await contratoDe(segundo, '2026-11-25');
+
+  await verificarDesiertosFase2(unidad.id, pdf);
+  await verificarDesiertoFase3(unidad.id, pdf);
+
+  console.log(
+    `Contratación Directa · ${pasos} llamadas HTTP verificadas, incluidos ZIP, prelación, acuses, RNC, readjudicación y cierres desiertos en las fases 2 y 3.`,
+  );
+}
+
+void main()
+  .catch((error: unknown) => {
+    console.error(error);
+    process.exitCode = 1;
+  })
+  .finally(() => prisma.$disconnect());

@@ -207,8 +207,30 @@ export class ExpedienteContratacionService {
     if (expediente.estatusProceso === 'ANULADO')
       throw new BadRequestException('No se puede editar un expediente anulado');
 
+    const esDirecta = expediente.modalidad?.modalidadSeleccion === 'ADJUDICACION_DIRECTA';
     try {
       return await this.prisma.$transaction(async (tx) => {
+        if (esDirecta) {
+          await tx.$queryRaw`SELECT "id_expediente_au_au" FROM "tb_expediente_contratacion"
+            WHERE "id_expediente_au_au" = ${id} FOR UPDATE`;
+          const directa = await tx.contratacionDirecta.findUnique({ where: { expedienteId: id } });
+          if (directa?.fase1CerradaAt) {
+            throw new ConflictException(
+              'La ficha de Contratación Directa queda fija al cerrar la Fase 1',
+            );
+          }
+          if (
+            directa &&
+            ((dto.modalidadSeleccion !== undefined &&
+              dto.modalidadSeleccion !== 'ADJUDICACION_DIRECTA') ||
+              (dto.tipoContratacion !== undefined &&
+                dto.tipoContratacion !== expediente.modalidad.tipoContratacion))
+          ) {
+            throw new ConflictException(
+              'La modalidad y el tipo de objeto quedan fijos al iniciar la Fase 1',
+            );
+          }
+        }
         // --- 1. DATOS DE MODALIDAD ---
         const dataModalidad: Prisma.ModalidadContratacionUpdateInput = {};
         if (dto.tipoContratacion !== undefined)
@@ -340,6 +362,12 @@ export class ExpedienteContratacionService {
           (expediente.modalidad && this.cambio(expediente.modalidad, dataModalidad))
         ) {
           await marcarDesactualizados(tx, id);
+          if (esDirecta) {
+            await tx.contratacionDirectaDocumento.updateMany({
+              where: { expedienteId: id, estaDesactualizado: false },
+              data: { estaDesactualizado: true },
+            });
+          }
         } else if (this.cambioCronograma(expediente.cronograma, resultCronograma)) {
           await marcarDesactualizados(tx, id, DOCUMENTOS_DEL_CRONOGRAMA);
         }
@@ -354,6 +382,7 @@ export class ExpedienteContratacionService {
         };
       });
     } catch (error: unknown) {
+      if (error instanceof ConflictException) throw error;
       console.error(error);
       throw new InternalServerErrorException(
         'Error al actualizar expediente: ' +
@@ -575,10 +604,16 @@ export class ExpedienteContratacionService {
   private async cargarParaDesierto(id: string, enteId: string, rol: RolUsuario) {
     const expediente = await this.prisma.expedienteContratacion.findFirst({
       where: { id, deletedAt: null },
+      include: { modalidad: { select: { modalidadSeleccion: true } } },
     });
     if (!expediente) throw new NotFoundException('Expediente no encontrado');
     if (rol !== 'UNIVERSITAS' && expediente.enteId !== enteId)
       throw new BadRequestException('No tiene permisos para modificar este expediente');
+    if (expediente.modalidad?.modalidadSeleccion === 'ADJUDICACION_DIRECTA') {
+      throw new ConflictException(
+        'Use la declaratoria irreversible de la Fase 2 de Contratación Directa',
+      );
+    }
     return expediente;
   }
 
@@ -712,6 +747,15 @@ export class ExpedienteContratacionService {
 
     try {
       return await this.prisma.$transaction(async (tx) => {
+        if (expediente.modalidad?.modalidadSeleccion === 'ADJUDICACION_DIRECTA') {
+          await tx.$queryRaw`SELECT "id_expediente_au_au" FROM "tb_expediente_contratacion"
+            WHERE "id_expediente_au_au" = ${id} FOR UPDATE`;
+          const directa = await tx.contratacionDirecta.findUnique({ where: { expedienteId: id } });
+          if (directa?.fase1CerradaAt)
+            throw new ConflictException(
+              'El cronograma queda fijo al cerrar la Fase 1 de Contratación Directa',
+            );
+        }
         let cronogramaInfo;
         const cronogramaData = {
           fechaLlamadoParticipar: new Date(dto.fechaLlamadoParticipar + 'T00:00:00Z'),
@@ -784,6 +828,7 @@ export class ExpedienteContratacionService {
         };
       });
     } catch (e: unknown) {
+      if (e instanceof ConflictException) throw e;
       throw new InternalServerErrorException(
         'Error al guardar el cronograma: ' + (e instanceof Error ? e.message : String(e)),
       );

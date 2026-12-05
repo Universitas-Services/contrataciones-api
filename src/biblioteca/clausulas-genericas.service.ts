@@ -1,6 +1,6 @@
 import { pildorasAMarcas } from '../formalizacion-fase4/pildoras.util';
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { type ModalidadCatalogoContratacion, Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { CreateClausulaDto, UpdateClausulaDto, QueryClausulaDto } from './dto/clausula.dto';
 import type { UsuarioActual } from '../common/types/usuario-actual.type';
@@ -52,6 +52,7 @@ export class ClausulasGenericasService {
     id: string;
     tituloClausulaGenerica: string;
     cuerpoClausulaGenerica: string;
+    modalidad: ModalidadCatalogoContratacion;
     createdAt: Date;
     updatedAt: Date;
   }) {
@@ -60,17 +61,19 @@ export class ClausulasGenericasService {
       titulo: c.tituloClausulaGenerica,
       cuerpo: c.cuerpoClausulaGenerica,
       origen: 'generica' as const,
+      modalidad: c.modalidad,
       createdAt: c.createdAt,
       updatedAt: c.updatedAt,
     };
   }
 
   async findAll(query: QueryClausulaDto) {
-    const { page = 1, limit = 10, search } = query;
+    const { page = 1, limit = 10, search, modalidad } = query;
     const skip = (page - 1) * limit;
 
     const where: Prisma.ClausulaGenericaWhereInput = {
       deletedAt: null,
+      ...(modalidad && { modalidad: { in: ['GENERAL', modalidad] } }),
       ...(search && {
         OR: [
           { tituloClausulaGenerica: { contains: search, mode: 'insensitive' } },
@@ -113,6 +116,7 @@ export class ClausulasGenericasService {
       data: {
         tituloClausulaGenerica: dto.titulo,
         cuerpoClausulaGenerica: pildorasAMarcas(dto.cuerpo),
+        modalidad: dto.modalidad,
         adminUniversitasId,
         updatedBy: user.id,
       },
@@ -131,6 +135,7 @@ export class ClausulasGenericasService {
       data: {
         ...(dto.titulo !== undefined && { tituloClausulaGenerica: dto.titulo }),
         ...(dto.cuerpo !== undefined && { cuerpoClausulaGenerica: pildorasAMarcas(dto.cuerpo) }),
+        ...(dto.modalidad !== undefined && { modalidad: dto.modalidad }),
         updatedBy: user.id,
       },
     });

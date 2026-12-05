@@ -1,0 +1,94 @@
+import type { Prisma as TipoPrisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import { tokenPermitido } from '../auth/token-subida';
+import type { ExpedienteDirecta } from './contratacion-directa.acceso';
+import { crearDocxDirecta, crearPdfDirecta } from './contratacion-directa.documento';
+import {
+  fecha,
+  leerCriterios,
+  razonabilidadDirecta,
+  requiereComision,
+  validarModulo,
+} from './contratacion-directa.reglas';
+import PizZip from 'pizzip';
+
+const modelo = (valorUcauBase: number, comisionId: string | null = null) =>
+  ({
+    id: 'expediente',
+    modalidad: { tipoContratacion: 'BIENES', valorUcauBase: new Prisma.Decimal(valorUcauBase) },
+    comisionId,
+  }) as ExpedienteDirecta;
+
+describe('Contratación Directa — reglas de las fases iniciales', () => {
+  const tx = {} as TipoPrisma.TransactionClient;
+  const monto = (valor: string | number) => new Prisma.Decimal(valor);
+
+  it('respeta el umbral existente de Fase 0 y la designación registrada', () => {
+    expect(requiereComision(modelo(5000))).toBe(false);
+    expect(requiereComision(modelo(5000.01))).toBe(true);
+    expect(requiereComision(modelo(4000, 'designada'))).toBe(true);
+  });
+
+  it('usa importes y límites comparados sin redondear a favor del oferente', () => {
+    const base = monto(1000);
+    expect(razonabilidadDirecta(base, monto(1100), 10, 12.5, 30)).toEqual({
+      cumple: true,
+      desviacion: 10,
+    });
+    expect(razonabilidadDirecta(base, monto('1100.01'), 10, 12.5, 30).cumple).toBe(false);
+    expect(razonabilidadDirecta(base, monto(850), 10, 12.51, 30).cumple).toBe(false);
+    expect(razonabilidadDirecta(base, monto(850), 10, 12.5, 30.01).cumple).toBe(false);
+  });
+
+  it('valida fechas de calendario y preserva los identificadores de criterios', () => {
+    expect(() => fecha({ fecha: '2026-02-30' }, 'fecha')).toThrow('fecha válida');
+    expect(() =>
+      leerCriterios({
+        criterios: [
+          { id: 'a', nombre: 'A' },
+          { id: 'a', nombre: 'B' },
+        ],
+      }),
+    ).toThrow('únicos');
+    expect(
+      leerCriterios({ criterios: [{ id: 'rif', nombre: 'RIF', activo: false }] })[0].activo,
+    ).toBe(false);
+  });
+
+  it('permite cláusulas y píldoras del editor y rechaza contenido activo', async () => {
+    const clausula = {
+      instanceId: 'c1',
+      titulo: 'Objeto',
+      cuerpoHtml:
+        '<p>Objeto: <span class="contract-pill" data-token-id="objeto_cd">[OBJETO]</span></p>',
+    };
+    await expect(
+      validarModulo(tx, modelo(1000), {}, 'modelo-contrato', { clauses: [clausula] }),
+    ).resolves.toBeUndefined();
+    await expect(
+      validarModulo(tx, modelo(1000), {}, 'modelo-contrato', {
+        clauses: [{ ...clausula, cuerpoHtml: '<form>Texto</form>' }],
+      }),
+    ).rejects.toThrow('contenido activo');
+  });
+
+  it('acota el token de subida a la ruta multipart y a su método', () => {
+    const ruta = '/contratacion-directa/expedientes/:expedienteId';
+    expect(tokenPermitido('subida', 'POST', `${ruta}/fase-1/archivos`)).toBe(true);
+    expect(tokenPermitido('subida', 'GET', `${ruta}/documentos/:documentoId`)).toBe(false);
+    expect(tokenPermitido('subida', 'PUT', `${ruta}/fase-1/archivos`)).toBe(false);
+  });
+
+  it('genera un documento Word con datos escapados y un PDF con paginación', async () => {
+    const secciones = [{ titulo: 'Identificación', lineas: ['A & B', 'N° 008'] }];
+    const word = new PizZip(crearDocxDirecta('Condiciones <1>', secciones));
+    expect(word.file('word/document.xml')?.asText()).toContain('Condiciones &lt;1&gt;');
+    expect(word.file('word/document.xml')?.asText()).toContain('A &amp; B');
+    const pdf = await crearPdfDirecta([
+      { titulo: 'Invitación 1', secciones },
+      { titulo: 'Invitación 2', secciones },
+    ]);
+    expect(pdf.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+    expect(pdf.toString('latin1')).toContain('/Count 2');
+  });
+});

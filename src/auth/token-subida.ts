@@ -9,6 +9,7 @@ const RUTAS_DE_SUBIDA = new Set([
   'POST /compliance/expedientes/:id/documentos',
   'POST /expedientes/:expedienteId/fase-preparatoria/especificaciones-tecnicas',
   'POST /expedientes/:expedienteId/fase-preparatoria/calificacion-legal/modelos',
+  'POST /contratacion-directa/expedientes/:expedienteId/fase-1/archivos',
 ]);
 
 /** Un token con alcance solo sirve en sus rutas; el de sesión no lleva alcance. */

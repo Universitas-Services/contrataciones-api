@@ -1,6 +1,7 @@
-import { IsNotEmpty, IsNumber, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import { IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString, MaxLength, Min } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
+import { ModalidadCatalogoContratacion } from '@prisma/client';
 
 /**
  * Cuerpo común de las cláusulas, tanto genéricas (UNIVERSITAS) como de la
@@ -24,6 +25,11 @@ export class CreateClausulaDto {
   @IsString()
   @IsNotEmpty({ message: 'El cuerpo de la cláusula es obligatorio' })
   cuerpo: string;
+
+  @ApiPropertyOptional({ enum: ModalidadCatalogoContratacion, default: 'GENERAL' })
+  @IsOptional()
+  @IsEnum(ModalidadCatalogoContratacion)
+  modalidad?: ModalidadCatalogoContratacion;
 }
 
 export class UpdateClausulaDto extends PartialType(CreateClausulaDto) {}
@@ -47,4 +53,9 @@ export class QueryClausulaDto {
   @IsOptional()
   @IsString()
   search?: string;
+
+  @ApiPropertyOptional({ enum: ModalidadCatalogoContratacion, description: 'Incluye las cláusulas generales y las de esta modalidad' })
+  @IsOptional()
+  @IsEnum(ModalidadCatalogoContratacion)
+  modalidad?: ModalidadCatalogoContratacion;
 }

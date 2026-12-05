@@ -5,7 +5,7 @@ import {
   BadRequestException,
   ConflictException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { type ModalidadCatalogoContratacion, Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import type { IStorageService } from '../common/interfaces/storage-service.interface';
 import type { UsuarioActual } from '../common/types/usuario-actual.type';
@@ -54,11 +54,12 @@ export class DocumentosEjemploService {
   }
 
   async findAll(query: QueryDocumentoEjemploDto) {
-    const { page = 1, limit = 20, search, activo } = query;
+    const { page = 1, limit = 20, search, activo, modalidad } = query;
     const skip = (page - 1) * limit;
 
     const where: Prisma.DocumentoEjemploWhereInput = {
       deletedAt: null,
+      ...(modalidad && { modalidad: { in: ['GENERAL', modalidad] } }),
       ...(activo !== undefined && { activo }),
       ...(search && {
         OR: [
@@ -86,10 +87,11 @@ export class DocumentosEjemploService {
    * Busca por código legible (documento-01) o por UUID. El frontend usa el
    * código; el panel de administración puede usar cualquiera de los dos.
    */
-  async findOne(codigoOId: string) {
+  async findOne(codigoOId: string, modalidad?: ModalidadCatalogoContratacion) {
     const documento = await this.prisma.documentoEjemplo.findFirst({
       where: {
         deletedAt: null,
+        ...(modalidad && { modalidad: { in: ['GENERAL', modalidad] } }),
         OR: [{ codigo: codigoOId }, { id: codigoOId }],
       },
     });
@@ -114,6 +116,7 @@ export class DocumentosEjemploService {
         codigo,
         nombre: dto.nombre,
         descripcion: dto.descripcion,
+        modalidad: dto.modalidad,
         orden: dto.orden,
         fileName: file.originalname,
         mimeType: file.mimetype,

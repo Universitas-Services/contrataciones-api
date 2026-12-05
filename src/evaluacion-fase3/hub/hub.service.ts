@@ -57,7 +57,13 @@ export class HubService {
 
   private async cargar(evaluacionId: string, user: UsuarioActual) {
     const evaluacion = await this.prisma.evaluacionResultados.findFirst({
-      where: { id: evaluacionId, deletedAt: null },
+      where: {
+        id: evaluacionId,
+        deletedAt: null,
+        oferta: {
+          expediente: { modalidad: { modalidadSeleccion: { not: 'ADJUDICACION_DIRECTA' } } },
+        },
+      },
       include: { oferta: { include: { expediente: true } } },
     });
 

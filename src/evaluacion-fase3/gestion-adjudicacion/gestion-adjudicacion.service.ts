@@ -32,6 +32,7 @@ export class GestionAdjudicacionService {
     const expediente = await this.prisma.expedienteContratacion.findFirst({
       where: { id: expedienteId, deletedAt: null },
       include: {
+        modalidad: { select: { modalidadSeleccion: true } },
         informeRecomendacion: true,
         dictamenesAdjudicacion: { where: { deletedAt: null } },
         documentosGenerados: {
@@ -52,6 +53,14 @@ export class GestionAdjudicacionService {
       throw new ForbiddenException('No tiene acceso a este expediente');
     }
     return expediente;
+  }
+
+  private assertFlujoGeneral(
+    expediente: Awaited<ReturnType<GestionAdjudicacionService['cargarExpediente']>>,
+  ) {
+    if (expediente.modalidad?.modalidadSeleccion === 'ADJUDICACION_DIRECTA') {
+      throw new ConflictException('Use el flujo de adjudicación de Contratación Directa.');
+    }
   }
 
   private async listarCalificados(expedienteId: string) {
@@ -165,6 +174,7 @@ export class GestionAdjudicacionService {
 
   async setCaracter(expedienteId: string, dto: SetCaracterAdjudicacionDto, user: UsuarioActual) {
     const expediente = await this.cargarExpediente(expedienteId, user);
+    this.assertFlujoGeneral(expediente);
 
     if (expediente.dictamenesAdjudicacion.length > 0 || expediente.informeRecomendacion) {
       throw new ConflictException(
@@ -252,6 +262,7 @@ export class GestionAdjudicacionService {
     user: UsuarioActual,
   ) {
     const expediente = await this.cargarExpediente(expedienteId, user);
+    this.assertFlujoGeneral(expediente);
     if (expediente.caracterAdjudicacion !== 'TOTAL') {
       throw new BadRequestException('El carácter del expediente debe ser TOTAL.');
     }
@@ -313,6 +324,7 @@ export class GestionAdjudicacionService {
     user: UsuarioActual,
   ) {
     const expediente = await this.cargarExpediente(expedienteId, user);
+    this.assertFlujoGeneral(expediente);
     if (expediente.caracterAdjudicacion !== 'TOTAL') {
       throw new BadRequestException(
         'La causa de no adjudicación solo se registra aquí en carácter TOTAL (en PARCIAL va en el dictamen parcial).',
@@ -367,6 +379,7 @@ export class GestionAdjudicacionService {
     user: UsuarioActual,
   ) {
     const expediente = await this.cargarExpediente(expedienteId, user);
+    this.assertFlujoGeneral(expediente);
     if (expediente.caracterAdjudicacion !== 'PARCIAL') {
       throw new BadRequestException('El carácter del expediente debe ser PARCIAL.');
     }

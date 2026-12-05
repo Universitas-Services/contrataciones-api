@@ -116,7 +116,7 @@ export class EvaluacionFase3Service {
       where: {
         id: dto.ofertaId,
         deletedAt: null,
-        expediente: { enteId },
+        expediente: { enteId, modalidad: { modalidadSeleccion: { not: 'ADJUDICACION_DIRECTA' } } },
       },
       include: { expediente: true },
     });
@@ -305,7 +305,12 @@ export class EvaluacionFase3Service {
       where: {
         id: evaluacionId,
         deletedAt: null,
-        oferta: { expediente: { enteId } },
+        oferta: {
+          expediente: {
+            enteId,
+            modalidad: { modalidadSeleccion: { not: 'ADJUDICACION_DIRECTA' } },
+          },
+        },
       },
       include: {
         sobre1: true,

@@ -36,6 +36,8 @@ import { FormalizacionFase4Module } from './formalizacion-fase4/formalizacion-fa
 import { BibliotecaModule } from './biblioteca/biblioteca.module';
 import { DocumentosEjemploModule } from './documentos-ejemplo/documentos-ejemplo.module';
 import { ComplianceModule } from './compliance/compliance.module';
+import { ContratacionDirectaModule } from './contratacion-directa/contratacion-directa.module';
+import { Fase3DirectaModule } from './contratacion-directa/fase3.module';
 
 @Module({
   imports: [
@@ -69,6 +71,8 @@ import { ComplianceModule } from './compliance/compliance.module';
     FormalizacionFase4Module,
     DocumentosEjemploModule,
     ComplianceModule,
+    ContratacionDirectaModule,
+    Fase3DirectaModule,
     PresupuestoItemModule,
     GeneradorDocumentosModule,
     OfertaPresentadaModule,

@@ -661,7 +661,14 @@ export class GeneradorDocumentosService {
       throw new BadRequestException(`Error generando buffer ZIP: ${e.message}`);
     }
 
-    // Subir a Cloudinary
+    return this.guardarBufferDocx(expedienteId, tipoDocumento, buffer);
+  }
+
+  async guardarBufferDocx(
+    expedienteId: string,
+    tipoDocumento: TipoDocumento,
+    buffer: Buffer,
+  ): Promise<{ fileUrl: string; fileName: string }> {
     const fileName = `${tipoDocumento.toLowerCase()}-${expedienteId}-${Date.now()}.docx`;
     const filePath = `expedientes/${expedienteId}/${fileName}`;
 

@@ -40,7 +40,33 @@ export interface TokenContrato {
   alias?: string[];
   /** Bloque de garantías: vale un párrafo entero, no un dato. */
   bloque?: boolean;
+  soloDirecta?: boolean;
 }
+
+const ESPECIFICOS_DIRECTA: [id: string, etiqueta: string][] = [
+  ['num_contrato_cd', 'NÚMERO OFICIAL DEL CONTRATO CD'],
+  ['fec_suscripcion_contrato_cd', 'FECHA DE SUSCRIPCIÓN CD'],
+  ['confirma_rnc_habilitado_firma_cd', 'ESTATUS RNC A LA FIRMA CD'],
+  ['fec_consulta_rnc_firma_cd', 'FECHA CONSULTA RNC A LA FIRMA CD'],
+  ['nombre_rep_legal_adjudicado_cd', 'NOMBRE REPRESENTANTE LEGAL CD'],
+  ['cedula_rep_legal_adjudicado_cd', 'CÉDULA REPRESENTANTE LEGAL CD'],
+  ['cargo_rep_legal_adjudicado_cd', 'CARGO REPRESENTANTE LEGAL CD'],
+  ['datos_registro_mercantil_adjudicado_cd', 'DATOS REGISTRO MERCANTIL CD'],
+  ['evento_inicio_plazo_cd', 'EVENTO QUE INICIA EL PLAZO CD'],
+  ['tipo_soporte_ejecucion_cd', 'TIPO DE SOPORTE DE EJECUCIÓN CD'],
+  ['criterios_aceptacion_soporte_cd', 'CRITERIOS DE ACEPTACIÓN DEL SOPORTE CD'],
+  ['plazo_consignacion_factura_cd', 'PLAZO DE CONSIGNACIÓN DE FACTURA CD'],
+  ['plazo_calendario_desembolso_cd', 'PLAZO CALENDARIO DE DESEMBOLSO CD'],
+  ['porcentaje_multa_diaria_cd', 'PORCENTAJE DE MULTA DIARIA CD'],
+  ['base_calculo_multa_cd', 'BASE DE CÁLCULO DE MULTA CD'],
+  ['plazo_subsanacion_incumplimiento_cd', 'PLAZO DE SUBSANACIÓN CD'],
+  ['limitacion_porcentaje_rescision_cd', 'LÍMITE PORCENTUAL PARA RESCISIÓN CD'],
+  ['formula_escalatoria_metodologia_cd', 'MECANISMO DE AJUSTE DE PRECIOS CD'],
+  ['factores_evaluacion_cuantitativos_cd', 'FACTORES DE EVALUACIÓN DEL DESEMPEÑO CD'],
+  ['lapso_minimo_garantia_post_cd', 'LAPSO DE GARANTÍA POST EJECUCIÓN CD'],
+  ['fecha_inicio_vigencia_cd', 'FECHA DE INICIO DE VIGENCIA CD'],
+  ['fecha_fin_vigencia_cd', 'FECHA DE FIN DE VIGENCIA CD'],
+];
 
 export const TOKENS_CONTRATO: TokenContrato[] = [
   // ─── Disponibles desde el expediente (Fase 0 y 1) ────────────────────────
@@ -421,6 +447,10 @@ export const TOKENS_CONTRATO: TokenContrato[] = [
     fuente: 'tb_fase_preparatoria.poliza_responsabilidad_civil_au_au',
     bloque: true,
   },
+  ...ESPECIFICOS_DIRECTA.map(([id, etiqueta]): TokenContrato => ({
+    id, etiqueta, descripcion: etiqueta, disponibleDesde: 'CONTRATO',
+    fuente: 'Perfeccionamiento del contrato de Contratación Directa', soloDirecta: true,
+  })),
 ];
 
 /**
