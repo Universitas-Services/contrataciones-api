@@ -1,4 +1,4 @@
-import { pildorasAMarcas } from '../formalizacion-fase4/pildoras.util';
+import { marcasDeDirecta, pildorasAMarcas } from '../formalizacion-fase4/pildoras.util';
 import {
   Injectable,
   NotFoundException,
@@ -106,7 +106,12 @@ export class ClausulasEnteService {
     ]);
 
     return {
-      data: data.map((c) => this.formatear(c)),
+      data: data.map((c) => {
+        const clausula = this.formatear(c);
+        return modalidad === 'CONTRATACION_DIRECTA'
+          ? { ...clausula, cuerpo: marcasDeDirecta(clausula.cuerpo) }
+          : clausula;
+      }),
       meta: { total, page, lastPage: Math.ceil(total / limit) },
     };
   }

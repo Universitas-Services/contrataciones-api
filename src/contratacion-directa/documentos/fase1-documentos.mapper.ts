@@ -62,6 +62,7 @@ export interface ContextoFase1 {
     rif: string | null;
     ciudad: string | null;
     organoAdscripcion: string | null;
+    siglas?: string | null;
   };
   autoridad: {
     nombreCompletoAutoridad: string;
@@ -106,6 +107,42 @@ const si = (valor: unknown) => valor === true;
 /** Texto de un valor guardado; un objeto o lista no se convierte en texto. */
 const cadena = (valor: unknown): string =>
   typeof valor === 'string' ? valor : typeof valor === 'number' ? String(valor) : '';
+/** Texto largo del formulario: si llega con formato (HTML), sale como texto con sus párrafos. */
+const largo = (valor: unknown) => txt(aTextoPlano(cadena(valor)));
+
+/**
+ * Cédula con su prefijo una sola vez: la base la guarda como "V-13.456.789" y las
+ * plantillas ya no anteponen la "V-". Si llega sin letra, se asume venezolana.
+ */
+export function cedula(valor: unknown): string {
+  const limpio = cadena(valor).trim();
+  if (!limpio) return SIN_DATO;
+  return /^[VEJPG]\s*-/i.test(limpio) ? limpio : `V-${limpio.replace(/^[VE]\s*/i, '')}`;
+}
+
+/**
+ * Las plantillas ya dicen "Designado(a) según" o "facultado(a) según": si el dato
+ * guardado empieza con su propia frase ("Proclamado según…"), se le quita.
+ */
+export function designacion(valor: unknown): string {
+  const limpio = cadena(valor)
+    .trim()
+    .replace(
+      /^(designad|proclamad|nombrad|elect|facultad)[oa](\(a\))?\s+(seg[uú]n|mediante|por)\s+/i,
+      '',
+    );
+  return txt(limpio);
+}
+
+/** "10:00" → "10:00 a. m."; lo que no es una hora válida se devuelve vacío. */
+function horaDoce(valor: unknown): string {
+  const m = /^(\d{1,2}):(\d{2})/.exec(cadena(valor).trim());
+  if (!m) return '';
+  const h = Number(m[1]);
+  if (h > 23) return '';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${String(h12).padStart(2, '0')}:${m[2]} ${h < 12 ? 'a. m.' : 'p. m.'}`;
+}
 
 function datosDe(ctx: ContextoFase1, modulo: keyof ModulosDirecta): DatosDirecta {
   return ctx.modulos[modulo]?.datos ?? {};
@@ -143,27 +180,53 @@ function criteriosDe(datos: DatosDirecta): CriterioLeido[] {
 }
 
 /**
- * Los criterios predeterminados se reconocen por su identificador o por su nombre:
- * el frontend define los identificadores, y así un cambio de nombre no deja un
- * recaudo fuera del documento. Lo que no se reconoce cuenta como personalizado.
+ * Los criterios predeterminados se reconocen por el identificador que les da el
+ * frontend. Los expedientes anteriores usaban otros identificadores, que se reconocen
+ * por su forma; el nombre solo cuenta cuando no hay identificador. Un personalizado
+ * (el frontend le da un UUID) nunca se confunde con un predeterminado por su nombre.
  */
 function clasificar<C extends string>(
   criterios: CriterioLeido[],
   reglas: Record<C, RegExp>,
+  ids: Record<string, C>,
 ): { encontrados: Record<C, boolean>; otros: CriterioLeido[] } {
   const encontrados = Object.fromEntries(Object.keys(reglas).map((k) => [k, false])) as Record<
     C,
     boolean
   >;
   const otros: CriterioLeido[] = [];
+  const porForma = (texto: string) =>
+    (Object.keys(reglas) as C[]).find((k) => reglas[k].test(texto));
   for (const criterio of criterios.filter((c) => c.activo)) {
-    const clave = `${normalizar(criterio.id)} ${normalizar(criterio.nombre)}`;
-    const tipo = (Object.keys(reglas) as C[]).find((k) => reglas[k].test(clave));
+    const id = normalizar(criterio.id).trim();
+    const tipo = id ? (ids[id] ?? porForma(id)) : porForma(normalizar(criterio.nombre));
     if (tipo) encontrados[tipo] = true;
     else otros.push(criterio);
   }
   return { encontrados, otros };
 }
+
+// Identificadores de los criterios predeterminados en el frontend.
+const IDS_LEGALES: Record<string, keyof typeof RECAUDOS_LEGALES> = {
+  carta: 'mod_carta_manifestacion_voluntad_cd',
+  ci: 'mod_ci_rep_legal_cd',
+  rif: 'mod_copia_rif_vigente_cd',
+  rnc: 'mod_certificado_rnc_cd',
+  solvencia: 'mod_solvencia_laboral_cd',
+  socios: 'mod_declaracion_socios_no_inhabilitados_cd',
+  deudas: 'mod_declaracion_no_deudas_ente_cd',
+  impedimentos: 'mod_declaracion_no_impedimentos_lcp_cd',
+  lugar: 'mod_declaracion_conocimiento_lugar_cd',
+};
+const IDS_FINANCIEROS: Record<string, keyof typeof CRITERIOS_FINANCIEROS> = {
+  'integridad-capital': 'integridad_capital_cd',
+  'suficiencia-economica': 'suficiencia_capacidad_cd',
+};
+const IDS_TECNICOS: Record<string, keyof typeof CRITERIOS_TECNICOS> = {
+  correspondencia: 'correspondencia_tecnica_cd',
+  experiencia: 'experiencia_comprobada_cd',
+  capacidad: 'capacidad_operativa_cd',
+};
 
 // El orden importa: el RNC antes que el RIF, porque ambos dicen "registro".
 const RECAUDOS_LEGALES = {
@@ -216,9 +279,9 @@ function firmante(ctx: ContextoFase1) {
   const delegado = ctx.expediente.firmaComoDelegado;
   return {
     nombre: txt(delegado ? a?.nombreCompletoDelegado : a?.nombreCompletoAutoridad),
-    cedula: txt(delegado ? a?.cedulaDelegado : a?.cedulaAutoridad),
+    cedula: cedula(delegado ? a?.cedulaDelegado : a?.cedulaAutoridad),
     cargo: txt(delegado ? a?.cargoOficialDelegado : a?.cargoOficialAutoridad),
-    designacion: txt(delegado ? a?.datosDesignacionDelegado : a?.datosDesignacionAutoridad),
+    designacion: designacion(delegado ? a?.datosDesignacionDelegado : a?.datosDesignacionAutoridad),
   };
 }
 
@@ -240,12 +303,16 @@ function comunes(ctx: ContextoFase1) {
 
     nom_unidad_contratante: txt(uc?.nombre),
     nom_responsable_unidad_contratante: txt(uc?.responsable),
-    cedula_respo_unidad_contratante: txt(uc?.cedula),
+    cedula_respo_unidad_contratante: cedula(uc?.cedula),
     cargo_responsable: txt(uc?.cargo),
-    datos_designacion_unidad_contratante: txt(uc?.designacion),
+    datos_designacion_unidad_contratante: designacion(uc?.designacion),
 
     valor_ucau_base: bs(e.valorUcauBase),
     valor_ucau: e.valorUcau ? bs(e.valorUcau) : SIN_DATO,
+    // El presupuesto (con IVA) expresado en UCAU; el monto de la Fase 0 sigue en valor_ucau_base.
+    ucau_presupuesto_cd: e.valorUcau
+      ? bs(Math.round((montos.total / e.valorUcau) * 100) / 100)
+      : SIN_DATO,
     monto_estimado_bs: bs(e.montoEstimadoBs),
     sub_total_cd: bs(montos.subtotal),
     iva_sub_total_cd: bs(montos.iva),
@@ -255,8 +322,8 @@ function comunes(ctx: ContextoFase1) {
     // Actividades Previas, que alimentan casi todos los documentos
     num_punto_cuenta_cd: txt(ap.numeroPuntoCuenta),
     fec_emision_ptoc_cd: fecha(ap.fechaPuntoCuenta),
-    hechos_causal_cd: txt(ap.hechos),
-    descarte_competitivas_cd: txt(ap.imposibilidadCompetitiva),
+    hechos_causal_cd: largo(ap.hechos),
+    descarte_competitivas_cd: largo(ap.imposibilidadCompetitiva),
     num_certificacion_presupuestaria_cd: txt(ap.certificacionPresupuestaria),
     fec_estudio_mercado_cd: fecha(ap.fechaEstudioMercado),
     situacion_pac_cd: SITUACION_PAC[String(ap.situacionPac)] ?? txt(ap.situacionPac),
@@ -279,17 +346,17 @@ export function datosActividadesPrevias(ctx: ContextoFase1) {
   return {
     ...comunes(ctx),
     fuera_pac_cd: String(ap.situacionPac) !== 'CONTEMPLADA',
-    justificacion_fuera_pac_cd: txt(ap.justificacionFueraPac),
-    certificacion_no_fraccionamiento_cd: txt(ap.justificacionNoFraccionamiento),
-    necesidad_tecnica_cd: txt(ap.necesidad),
-    especificaciones_y_calidad_cd: txt(ap.caracteristicas),
+    justificacion_fuera_pac_cd: largo(ap.justificacionFueraPac),
+    certificacion_no_fraccionamiento_cd: largo(ap.justificacionNoFraccionamiento),
+    necesidad_tecnica_cd: largo(ap.necesidad),
+    especificaciones_y_calidad_cd: largo(ap.caracteristicas),
     proyecto_obras_cd: tipo === 'OBRAS',
     num_proyecto_ingenieria_cd: txt(ap.proyectoIngenieria),
-    ventajas_contratacion_cd: txt(ap.ventajas),
-    analisis_correspondencia_cd: txt(ap.analisisJuridico),
+    ventajas_contratacion_cd: largo(ap.ventajas),
+    analisis_correspondencia_cd: largo(ap.analisisJuridico),
     exclusividad_aplica_cd: ctx.requiereExclusividad,
-    justificacion_exclusividad_cd: txt(ap.justificacionExclusividad),
-    supervision_contrato_cd: txt(ap.supervision),
+    justificacion_exclusividad_cd: largo(ap.justificacionExclusividad),
+    supervision_contrato_cd: largo(ap.supervision),
     // La justificación y el conflicto de interés se registran por proveedor.
     justificacion_seleccion_cd: ctx.invitados.length
       ? ctx.invitados.map((i) => `${i.razonSocial}: ${i.justificacion}`).join('\n')
@@ -363,17 +430,20 @@ export function datosOpinionComision(ctx: ContextoFase1) {
 export function datosActaInicio(ctx: ContextoFase1) {
   const acta = datosDe(ctx, 'acta-inicio-invitacion');
   const verificacion = fecha(acta.fechaVerificacionRnc);
+  // La documentación define la suscripción del acta como fecha y hora.
+  const hora = horaDoce(acta.horaActa);
   return {
     ...comunes(ctx),
     fec_suscripcion_acta_cd: acta.fechaActa
-      ? formatDateToSpanishLong(acta.fechaActa as string)
+      ? formatDateToSpanishLong(acta.fechaActa as string) + (hora ? `, siendo las ${hora}` : '')
       : SIN_DATO,
     funcionario_solicita_oferta_cd: txt(acta.funcionario),
     proveedores_sugeridos_cd: ctx.invitados.map((i) => ({
       nombre_proveedor_sugerido_cd: txt(i.razonSocial),
       rif_proveedor_sugerido_cd: txt(i.rif),
       fec_verificacion_rnc_cd: verificacion,
-      condiciones_capacidad_proveedor_sugerido_cd: txt(i.capacidadEspecial),
+      condiciones_capacidad_proveedor_sugerido_cd: largo(i.capacidadEspecial || i.justificacion),
+      justificacion_seleccion_proveedor_cd: largo(i.justificacion),
     })),
   };
 }
@@ -412,12 +482,17 @@ export function datosCondiciones(ctx: ContextoFase1) {
   const razonabilidad = datosDe(ctx, 'razonabilidad-economica');
   const f = firmante(ctx);
 
-  const legal = clasificar(criteriosDe(legalDatos), RECAUDOS_LEGALES);
+  const legal = clasificar(criteriosDe(legalDatos), RECAUDOS_LEGALES, IDS_LEGALES);
   const financiera = clasificar(
     criteriosDe(datosDe(ctx, 'calificacion-financiera')),
     CRITERIOS_FINANCIEROS,
+    IDS_FINANCIEROS,
   );
-  const tecnica = clasificar(criteriosDe(datosDe(ctx, 'calificacion-tecnica')), CRITERIOS_TECNICOS);
+  const tecnica = clasificar(
+    criteriosDe(datosDe(ctx, 'calificacion-tecnica')),
+    CRITERIOS_TECNICOS,
+    IDS_TECNICOS,
+  );
   const otrosEvaluacion = criteriosDe(razonabilidad).filter((c) => c.activo);
 
   const normativas = Array.isArray(ag.normativas)
@@ -450,6 +525,11 @@ export function datosCondiciones(ctx: ContextoFase1) {
     normativa_general: normativas.length ? normativas.join('\n') : SIN_DATO,
     normativa_legal_cd: complementarias.map((n) => ({ normativa_legal_cd: n })),
     aplica_emergencia_cd: String(ctx.expediente.numeralCausal).trim() === '4',
+
+    // Anexo IV: partes del modelo de contrato
+    siglas_ente_cd: txt(ctx.ente.siglas),
+    tiene_organo_adscripcion_cd: Boolean(cadena(ctx.ente.organoAdscripcion).trim()),
+    nom_organo_adscripcion_cd: txt(ctx.ente.organoAdscripcion),
 
     fec_limite_entrega_oferta_cd: fecha(acta.fechaCierreOfertas),
     hora_limite_entrega_oferta_cd: txt(acta.horaCierreOfertas),

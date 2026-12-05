@@ -7,6 +7,7 @@ import {
 import { Prisma } from '@prisma/client';
 import PizZip from 'pizzip';
 import { PrismaService } from '../database/prisma.service';
+import { valorUnitarioUcau } from '../common/utils/valor-ucau.util';
 import type { UsuarioActual } from '../common/types/usuario-actual.type';
 import { huboCambios } from '../fase1/invalidacion-documentos.util';
 import { ContratacionDirectaAcceso, type ExpedienteDirecta } from './contratacion-directa.acceso';
@@ -690,7 +691,9 @@ export class Fase1DirectaService {
       where: { id: expediente.id },
       select: {
         autoridadFirmaComoDelegado: true,
-        ente: { select: { nombre: true, rif: true, ciudad: true, organoAdscripcion: true } },
+        ente: {
+          select: { nombre: true, rif: true, ciudad: true, organoAdscripcion: true, siglas: true },
+        },
         autoridad: true,
         unidadUsuaria: true,
         unidadContratante: true,
@@ -707,8 +710,8 @@ export class Fase1DirectaService {
         numeralCausal: expediente.numeralCausalProcedenciaCd,
         tipoContratacion: expediente.modalidad.tipoContratacion,
         valorUcauBase: Number(expediente.modalidad.valorUcauBase),
-        valorUcau:
-          expediente.modalidad.valorUcau == null ? null : Number(expediente.modalidad.valorUcau),
+        // Valor en Bs. de 1 UCAU; en expedientes viejos se obtiene de los montos de la Fase 0.
+        valorUcau: valorUnitarioUcau(expediente.modalidad) || null,
         montoEstimadoBs: Number(expediente.modalidad.montoEstimadoBs),
         firmaComoDelegado: Boolean(datos?.autoridadFirmaComoDelegado),
       },
@@ -717,6 +720,7 @@ export class Fase1DirectaService {
         rif: datos?.ente.rif ?? null,
         ciudad: datos?.ente.ciudad ?? null,
         organoAdscripcion: datos?.ente.organoAdscripcion ?? null,
+        siglas: datos?.ente.siglas ?? null,
       },
       autoridad: datos?.autoridad ?? null,
       unidadUsuaria: uu

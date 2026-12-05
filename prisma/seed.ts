@@ -11,7 +11,10 @@ import {
 } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { TEXTOS_NORMATIVA_GLOBAL } from './data/normativa-global.data';
-import { CLAUSULAS_GENERICAS_SEED } from './data/clausulas-genericas.data';
+import {
+  CLAUSULAS_CONTRATACION_DIRECTA_SEED,
+  CLAUSULAS_GENERICAS_SEED,
+} from './data/clausulas-genericas.data';
 
 const prisma = new PrismaClient();
 
@@ -775,12 +778,22 @@ async function main() {
   console.log('📜 Creando Biblioteca de Cláusulas...');
 
   await prisma.clausulaGenerica.createMany({
-    data: CLAUSULAS_GENERICAS_SEED.map((c, i) => ({
-      adminUniversitasId: universitas.id,
-      tituloClausulaGenerica: c.titulo,
-      cuerpoClausulaGenerica: c.cuerpo,
-      orden: i + 1,
-    })),
+    data: [
+      ...CLAUSULAS_GENERICAS_SEED.map((c, i) => ({
+        adminUniversitasId: universitas.id,
+        tituloClausulaGenerica: c.titulo,
+        cuerpoClausulaGenerica: c.cuerpo,
+        modalidad: c.modalidad ?? ('GENERAL' as const),
+        orden: i + 1,
+      })),
+      ...CLAUSULAS_CONTRATACION_DIRECTA_SEED.map((c) => ({
+        adminUniversitasId: universitas.id,
+        tituloClausulaGenerica: c.titulo,
+        cuerpoClausulaGenerica: c.cuerpo,
+        modalidad: 'CONTRATACION_DIRECTA' as const,
+        orden: c.orden,
+      })),
+    ],
   });
 
   await prisma.clausulaBibliotecaEnte.createMany({

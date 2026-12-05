@@ -75,6 +75,15 @@ const LLAVES_A_TOKEN: Record<string, string> = {
   modelo_poliza_responsabilidad_civil_au_au: 'modelo_poliza_responsabilidad_civil_au_au',
 };
 
+/**
+ * Para un expediente de Contratación Directa, las marcas `{x_au_au}` del catálogo se
+ * sirven como `{x_cd}` (traducción en caliente de la documentación de CD). Las dos
+ * formas se resuelven igual.
+ */
+export function marcasDeDirecta(texto: string): string {
+  return texto.replace(/\{([a-z_]+?)_au_au\}/g, '{$1_cd}');
+}
+
 /** Una marca con llaves y el `%` que algunas cláusulas escriben después. */
 const RE_LLAVE = /\{([a-z_]+)\}(%?)/g;
 
@@ -106,7 +115,10 @@ export function corchetesAPildoras(html: string): string {
   });
 
   const conLlaves = convertido.replace(RE_LLAVE, (completo, clave: string, signo: string) => {
-    const token = TOKENS_POR_ID.get(LLAVES_A_TOKEN[clave]);
+    // Las cláusulas de Contratación Directa escriben las marcas con `_cd`: apuntan al mismo dato.
+    const token = TOKENS_POR_ID.get(
+      LLAVES_A_TOKEN[clave] ?? LLAVES_A_TOKEN[clave.replace(/_cd$/, '_au_au')],
+    );
     if (!token) return completo;
     // Los porcentajes ya traen su signo en el valor.
     const resto = token.id.startsWith('porcentaje_') ? '' : signo;
