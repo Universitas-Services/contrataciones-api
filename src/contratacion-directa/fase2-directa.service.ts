@@ -7,13 +7,8 @@ import {
 import { Prisma, type ContratacionDirectaInvitado } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import type { UsuarioActual } from '../common/types/usuario-actual.type';
-import { formatToDDMMYYYY } from '../common/utils/date-formatter.util';
 import { ContratacionDirectaAcceso, type ExpedienteDirecta } from './contratacion-directa.acceso';
-import {
-  crearDocxDirecta,
-  documentoDirectaSelect,
-  guardarDocumentoDirecta,
-} from './contratacion-directa.documento';
+import { documentoDirectaSelect, guardarDocumentoDirecta } from './contratacion-directa.documento';
 import {
   DOCUMENTOS_DESIERTO,
   ETAPAS_DIRECTA,
@@ -33,7 +28,16 @@ import {
   type EvaluacionDirecta,
   type ModulosDirecta,
 } from './contratacion-directa.reglas';
+import { contextoDocumentosDirecta } from './documentos/contexto-directa';
 import { montosDesdeSubtotal } from './documentos/fase1-documentos.mapper';
+import {
+  datosInformeDesierto,
+  datosNotificacionDesierto,
+  datosResolucionDesierto,
+  destinatariosDesierto,
+  type DesiertoFase2Guardado,
+} from './documentos/fase2-documentos.mapper';
+import { renderizarPlantillaDirecta } from './documentos/plantilla-directa';
 
 const POSICIONES = [
   'Primera',
@@ -393,7 +397,7 @@ export class Fase2DirectaService {
           'Las fechas deben respetar la secuencia informe, resolución, notificación',
         );
       }
-      await this.generarDocumentosDesierto(db, expediente, estado.invitados, user.id, {
+      await this.generarDocumentosDesierto(db, expediente, user.id, {
         causal,
         justificacion,
         ...hitos,
@@ -473,8 +477,7 @@ export class Fase2DirectaService {
       if (!config?.desiertoFase2) {
         throw new ConflictException('La Fase 2 no fue declarada desierta');
       }
-      const estado = await this.leerEstado(db, expediente);
-      await this.generarDocumentosDesierto(db, expediente, estado.invitados, user.id, {
+      await this.generarDocumentosDesierto(db, expediente, user.id, {
         causal: numero(guardado, 'causal', 1, 3, true),
         justificacion: texto(guardado, 'justificacion'),
         informe: this.datosHito(guardado.informe),
@@ -485,78 +488,63 @@ export class Fase2DirectaService {
     });
   }
 
+  /**
+   * Genera los documentos del desierto con sus plantillas: el informe, la resolución y
+   * un oficio por destinatario (todos los invitados con la causal 1; con las causales
+   * 2 y 3, quienes presentaron oferta). Los oficios comparten número.
+   */
   private async generarDocumentosDesierto(
     db: Prisma.TransactionClient,
     expediente: ExpedienteDirecta,
-    invitados: Invitado[],
     userId: string,
-    desierto: {
-      causal: number;
-      justificacion: string;
-      informe: { numero: string; fecha: string };
-      resolucion: { numero: string; fecha: string };
-      notificacion: { numero: string; fecha: string };
-    },
+    desierto: DesiertoFase2Guardado,
   ) {
-    const { causal, justificacion } = desierto;
-    const ente = await db.entePublico.findUnique({
-      where: { id: expediente.enteId },
-      select: { nombre: true, ciudad: true, rif: true },
-    });
-    const base = [
-      {
-        titulo: ente?.nombre ?? 'Ente contratante',
-        lineas: [
-          `RIF: ${ente?.rif ?? ''} · ${ente?.ciudad ?? ''}`,
-          `Expediente: ${expediente.codigoNomenclatura}`,
-          `Objeto: ${expediente.descripcionObjeto}`,
-        ],
-      },
-      {
-        titulo: 'Causal y motivación',
-        lineas: [`Causal ${causal}: ${CAUSAS_DESIERTO_DIRECTA[causal - 1]}`, justificacion],
-      },
-      {
-        titulo: 'Resultado de los invitados',
-        lineas: invitados.map((i) => {
-          const dictamen = Object.values(dictamenes(i)).find((v) => v.resultado === 'NO_CUMPLE');
-          const motivo = objeto(i.recepcion).motivo ?? dictamen?.observaciones;
-          const detalle = typeof motivo === 'string' && motivo ? ` · ${motivo}` : '';
-          return `${i.razonSocial} (${i.rif}): ${i.estadoRecepcion} / ${i.resultado}${detalle}`;
-        }),
-      },
-    ];
-    const documentos = [
-      {
-        tipo: DOCUMENTOS_DESIERTO[0],
-        titulo: 'Informe de recomendación de declaratoria de desierto',
-        hito: desierto.informe,
-      },
-      {
-        tipo: DOCUMENTOS_DESIERTO[1],
-        titulo: 'Resolución motivada de declaratoria de desierto',
-        hito: desierto.resolucion,
-      },
-      {
-        tipo: DOCUMENTOS_DESIERTO[2],
-        titulo: 'Oficio de notificación de fin del procedimiento',
-        hito: desierto.notificacion,
-      },
-    ];
-    for (const { tipo, titulo, hito } of documentos) {
-      await guardarDocumentoDirecta(db, {
+    const ctx = await contextoDocumentosDirecta(db, expediente.id);
+    const codigo = expediente.codigoNomenclatura;
+    const guardar = (tipo: string, nombre: string, contenido: Buffer, invitadoId?: string) =>
+      guardarDocumentoDirecta(db, {
         expedienteId: expediente.id,
         tipo,
-        nombre: `${tipo.toLowerCase()}-${expediente.codigoNomenclatura}.docx`,
+        nombre,
+        contenido,
         createdBy: userId,
-        contenido: crearDocxDirecta(titulo, [
-          {
-            titulo: 'Identificación del documento',
-            lineas: [`Número: ${hito.numero}`, `Fecha: ${formatToDDMMYYYY(hito.fecha)}`],
-          },
-          ...base,
-        ]),
+        invitadoId,
       });
+    await guardar(
+      DOCUMENTOS_DESIERTO[0],
+      `informe-desierto-cd-${codigo}.docx`,
+      renderizarPlantillaDirecta(
+        'cd-f2-informe-desierto.docx',
+        datosInformeDesierto(ctx, desierto),
+      ),
+    );
+    await guardar(
+      DOCUMENTOS_DESIERTO[1],
+      `resolucion-desierto-cd-${codigo}.docx`,
+      renderizarPlantillaDirecta(
+        'cd-f2-resolucion-desierto.docx',
+        datosResolucionDesierto(ctx, desierto),
+      ),
+    );
+    // Al regenerar, los oficios anteriores (también el único de antes) quedan desactualizados.
+    await db.contratacionDirectaDocumento.updateMany({
+      where: {
+        expedienteId: expediente.id,
+        tipo: DOCUMENTOS_DESIERTO[2],
+        estaDesactualizado: false,
+      },
+      data: { estaDesactualizado: true },
+    });
+    for (const invitado of destinatariosDesierto(ctx, desierto.causal)) {
+      await guardar(
+        DOCUMENTOS_DESIERTO[2],
+        `notificacion-desierto-cd-${codigo}-${invitado.rif}.docx`,
+        renderizarPlantillaDirecta(
+          'cd-f2-notificacion-desierto.docx',
+          datosNotificacionDesierto(ctx, desierto, invitado),
+        ),
+        invitado.id,
+      );
     }
   }
 

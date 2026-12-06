@@ -56,6 +56,7 @@ interface Documento {
   id: string;
   tipo: string;
   nombre?: string;
+  invitadoId?: string | null;
   acuseId?: string;
   acuseMime?: string;
 }
@@ -389,15 +390,26 @@ async function verificarDesiertosFase2(unidadId: string, pdf: Uint8Array<ArrayBu
     const desierto = await http<Evaluacion>('POST', `${cd}/fase-2/desierto`, emision);
     assert.equal(desierto.cerrada, true);
     assert.equal(desierto.desierto?.causal, causal);
-    assert.deepEqual(desierto.documentos.map((d) => d.tipo).sort(), [...tipos].sort());
-    for (const d of desierto.documentos)
-      esWord(await http<Buffer>('GET', `${cd}/documentos/${d.id}`));
+    // Un oficio por destinatario: todos los invitados con la causal 1; si no, quienes ofertaron.
+    const destinatarios = causal === 2 ? 1 : invitados.length;
+    const oficios = desierto.documentos.filter((d) => d.tipo === tipos[2]);
+    assert.equal(oficios.length, destinatarios, `Causal ${causal}: un oficio por destinatario`);
+    assert.equal(new Set(oficios.map((d) => d.invitadoId)).size, destinatarios);
+    assert.deepEqual(
+      [...new Set(desierto.documentos.map((d) => d.tipo))].sort(),
+      [...tipos].sort(),
+    );
+    for (const d of desierto.documentos) {
+      const word = await http<Buffer>('GET', `${cd}/documentos/${d.id}`);
+      esWord(word);
+      plantillaLlena(word, d.nombre ?? d.tipo);
+    }
     assert.equal((await http<Adjudicacion>('GET', `${cd}/fase-3`)).gates.faseHabilitada, false);
     assert.equal((await http<Formalizacion>('GET', f4)).gates.faseHabilitada, false);
     await http('PATCH', `/expedientes/${id}/revertir-desierto`, undefined, 409);
     // Los documentos del desierto se pueden regenerar con lo guardado.
     const regenerado = await http<Evaluacion>('POST', `${cd}/fase-2/desierto/regenerar`);
-    assert.deepEqual(regenerado.documentos.map((d) => d.tipo).sort(), [...tipos].sort());
+    assert.equal(regenerado.documentos.length, desierto.documentos.length);
     assert(
       regenerado.documentos.every(
         (d) => d.id !== desierto.documentos.find((a) => a.tipo === d.tipo)?.id,
