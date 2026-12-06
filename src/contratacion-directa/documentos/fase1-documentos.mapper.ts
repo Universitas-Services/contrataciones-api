@@ -32,6 +32,8 @@ export interface InvitadoDocumento {
 }
 
 export interface ItemPresupuestoDocumento {
+  /** Renglón del presupuesto; las Fases 3 y 4 lo usan para numerar lo adjudicado. */
+  id?: string;
   descripcion: string;
   unidad: string;
   cantidad: number;

@@ -60,7 +60,7 @@ export async function contextoDocumentosDirecta(
     }),
     db.presupuestoItem.findMany({
       where: { expedienteId, deletedAt: null },
-      orderBy: { createdAt: 'asc' },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     }),
     db.contratacionDirectaFase3.findUnique({ where: { expedienteId } }),
   ]);
@@ -126,6 +126,7 @@ export async function contextoDocumentosDirecta(
     invitados,
     participantes,
     presupuesto: presupuesto.map((item) => ({
+      id: item.id,
       descripcion: item.descripcionItem,
       unidad: item.unidadMedida,
       cantidad: Number(item.cantidadRequerida),

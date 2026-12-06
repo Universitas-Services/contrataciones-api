@@ -567,8 +567,12 @@ async function main() {
     fecha: '2026-11-14',
     evaluacionId: primero,
   });
-  for (const doc of notificado.documentos)
-    esWord(await http<Buffer>('GET', `${cd}/fase-3/documentos/${doc.id}/download`));
+  // Informe, resolución y notificación salen de sus plantillas, sin marcas sueltas.
+  for (const doc of notificado.documentos) {
+    const word = await http<Buffer>('GET', `${cd}/fase-3/documentos/${doc.id}/download`);
+    esWord(word);
+    plantillaLlena(word, `fase 3 ${doc.tipo}`);
+  }
   assert(!notificado.gates.puedeCerrar);
   assert(!(await http<Formalizacion>('GET', f4)).gates.faseHabilitada);
   const acuse = await http<Adjudicacion>(

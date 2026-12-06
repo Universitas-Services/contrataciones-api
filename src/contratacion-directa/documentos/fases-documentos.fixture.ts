@@ -37,9 +37,29 @@ export function invitadoFixture(
 /** Expediente de Contratación Directa con las Fases 1 y 2 completas. */
 export function contextoDirecta(variante: 'bienes' | 'obras' = 'bienes'): ContextoDirecta {
   const base = contextoFase1(variante);
-  const participantes = [invitadoFixture(1), invitadoFixture(2, { recepcion: { monto: 3200 } })];
+  const evaluacion = (gastos: number, desviacion: number) => ({
+    LEGAL: { resultado: 'CUMPLE', rnc: 'HABILITADO', fechaVigenciaRnc: '2027-01-31' },
+    FINANCIERA: { resultado: 'CUMPLE' },
+    TECNICA: { resultado: 'CUMPLE' },
+    ECONOMICA: { resultado: 'CUMPLE', gastosAdministrativos: gastos, utilidadNeta: 20, desviacion },
+  });
+  const participantes = [
+    invitadoFixture(1, {
+      recepcion: { monto: 3300, fecha: '2026-11-21' },
+      evaluacion: evaluacion(10, -5.33),
+    }),
+    invitadoFixture(2, {
+      recepcion: { monto: 3500, fecha: '2026-11-21' },
+      evaluacion: evaluacion(12, 0.41),
+    }),
+    invitadoFixture(3, {
+      recepcion: { monto: 3600, fecha: '2026-11-21' },
+      evaluacion: evaluacion(11, 3.28),
+    }),
+  ];
   return {
     ...base,
+    presupuesto: base.presupuesto.map((item, i) => ({ ...item, id: `item-${i + 1}` })),
     expedienteId: 'exp-1',
     enteFiscal: {
       direccionFiscal: 'Av. Principal, Edificio Municipal',
