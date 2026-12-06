@@ -63,6 +63,11 @@ export class DictamenDirectaDto {
   @Max(36500)
   plazoDias?: number;
 
+  /** Tipo de días del plazo; si no viene, los documentos dicen "días continuos". */
+  @IsOptional()
+  @IsIn(['HABILES', 'CONTINUOS'])
+  plazoTipo?: 'HABILES' | 'CONTINUOS';
+
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)

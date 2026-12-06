@@ -32,6 +32,8 @@ export interface InvitadoDocumento {
 }
 
 export interface ItemPresupuestoDocumento {
+  /** Renglón del presupuesto; las Fases 3 y 4 lo usan para numerar lo adjudicado. */
+  id?: string;
   descripcion: string;
   unidad: string;
   cantidad: number;
@@ -95,20 +97,20 @@ export interface ContextoFase1 {
 
 // ── Ayudantes ─────────────────────────────────────────────────────────────
 
-const txt = (valor: unknown) =>
+export const txt = (valor: unknown) =>
   typeof valor === 'string' && valor.trim()
     ? valor.trim()
     : typeof valor === 'number'
       ? String(valor)
       : SIN_DATO;
-const fecha = (valor: unknown) => (valor ? formatToDDMMYYYY(valor as string) : SIN_DATO);
-const bs = (monto: number) => formatCurrencyVE(monto);
-const si = (valor: unknown) => valor === true;
+export const fecha = (valor: unknown) => (valor ? formatToDDMMYYYY(valor as string) : SIN_DATO);
+export const bs = (monto: number) => formatCurrencyVE(monto);
+export const si = (valor: unknown) => valor === true;
 /** Texto de un valor guardado; un objeto o lista no se convierte en texto. */
-const cadena = (valor: unknown): string =>
+export const cadena = (valor: unknown): string =>
   typeof valor === 'string' ? valor : typeof valor === 'number' ? String(valor) : '';
 /** Texto largo del formulario: si llega con formato (HTML), sale como texto con sus párrafos. */
-const largo = (valor: unknown) => txt(aTextoPlano(cadena(valor)));
+export const largo = (valor: unknown) => txt(aTextoPlano(cadena(valor)));
 
 /**
  * Cédula con su prefijo una sola vez: la base la guarda como "V-13.456.789" y las
@@ -144,7 +146,7 @@ function horaDoce(valor: unknown): string {
   return `${String(h12).padStart(2, '0')}:${m[2]} ${h < 12 ? 'a. m.' : 'p. m.'}`;
 }
 
-function datosDe(ctx: ContextoFase1, modulo: keyof ModulosDirecta): DatosDirecta {
+export function datosDe(ctx: ContextoFase1, modulo: keyof ModulosDirecta): DatosDirecta {
   return ctx.modulos[modulo]?.datos ?? {};
 }
 
@@ -280,7 +282,7 @@ function partidas(items: ItemPresupuestoDocumento[]) {
   }));
 }
 
-function firmante(ctx: ContextoFase1) {
+export function firmante(ctx: ContextoFase1) {
   const a = ctx.autoridad;
   const delegado = ctx.expediente.firmaComoDelegado;
   return {
@@ -292,7 +294,7 @@ function firmante(ctx: ContextoFase1) {
 }
 
 /** Encabezado, actores y montos que repiten casi todos los documentos. */
-function comunes(ctx: ContextoFase1) {
+export function comunes(ctx: ContextoFase1) {
   const { expediente: e, ente, unidadUsuaria: uu, unidadContratante: uc } = ctx;
   const ap = datosDe(ctx, 'actividades-previas');
   const montos = montosPresupuesto(ctx.presupuesto);

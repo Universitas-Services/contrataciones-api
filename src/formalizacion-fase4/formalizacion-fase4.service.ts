@@ -566,6 +566,9 @@ export class FormalizacionFase4Service {
             montoReadjudicadoParcialBs: num(ciclo.montoReadjudicadoParcialBs),
             montoReadjudicadoBs: num(ciclo.montoReadjudicadoBs),
             plazoEjecucionSubsiguiente: ciclo.plazoEjecucionSubsiguiente,
+            plazoTipoSubsiguiente: ciclo.plazoTipoSubsiguiente,
+            montoManoObraSubsiguiente: num(ciclo.montoManoObraSubsiguiente),
+            aplicaEjecucionGarantiaMantenimiento: ciclo.aplicaEjecucionGarantiaMantenimiento,
             modalidadDegradadaSugerida: ciclo.modalidadDegradadaSugerida,
             renglonesAfectadosDecaimiento: ciclo.renglonesAfectadosDecaimiento,
             documentoId: docDe('CERTIFICADO_INCUMPLIMIENTO'),
@@ -978,7 +981,7 @@ export class FormalizacionFase4Service {
           descripcionObjeto: true,
           codigoNomenclatura: true,
           modalidad: { select: { modalidadSeleccion: true } },
-          contratacionDirectaFase3: { select: { documentos: true } },
+          contratacionDirectaFase3: { select: { documentos: true, dictamenes: true } },
           ente: {
             select: { nombre: true, rif: true, organoAdscripcion: true, ciudad: true },
           },
@@ -1042,6 +1045,7 @@ export class FormalizacionFase4Service {
         orderBy: { numeroCiclo: 'desc' },
         select: {
           plazoEjecucionSubsiguiente: true,
+          plazoTipoSubsiguiente: true,
           numResolucionDecaimiento: true,
           fechaResolucionDecaimiento: true,
           infractor: {
@@ -1150,6 +1154,17 @@ export class FormalizacionFase4Service {
       }),
     ]);
     const legal = (invitado?.evaluacion as { LEGAL?: Record<string, unknown> } | null)?.LEGAL;
+    // El tipo de días sigue al plazo: el del dictamen de la Fase 3 o el de la readjudicación.
+    const dictamenCd = (
+      expediente?.contratacionDirectaFase3?.dictamenes as Record<
+        string,
+        { plazoTipo?: string } | undefined
+      > | null
+    )?.[evaluacionId];
+    const plazoDelDictamen =
+      dictamen?.plazoEjecucionOfertaGanadora ?? dictamen?.plazoEjecucionOfertaParcial;
+    const tipoPlazo =
+      plazoDelDictamen != null ? dictamenCd?.plazoTipo : readjudicacion?.plazoTipoSubsiguiente;
     const rncFase2 = legal?.rnc === 'HABILITADO' || legal?.rnc === 'EN_TRAMITE' ? legal.rnc : null;
     const actividades = (preparacion?.modulos as Record<string, { datos?: unknown }> | null)?.[
       'actividades-previas'
@@ -1164,6 +1179,7 @@ export class FormalizacionFase4Service {
       fec_vigencia_rnc_fase2_cd:
         typeof legal?.fechaVigenciaRnc === 'string' ? legal.fechaVigenciaRnc : null,
       supervision_contrato_cd: supervision || null,
+      tipo_plazo_cd: tipoPlazo === 'HABILES' ? 'hábiles' : 'continuos',
       num_resolucion_adjudicacion_cd:
         readjudicacion?.numResolucionDecaimiento ?? resolucion?.numero ?? null,
       fec_resolucion_adjudicacion_cd: fechaAdjudicacionDirecta

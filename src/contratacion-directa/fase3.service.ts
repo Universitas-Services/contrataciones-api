@@ -15,6 +15,12 @@ import {
   MIME_DOCX,
 } from './contratacion-directa.documento';
 import { requiereComision as aplicaComision, objeto } from './contratacion-directa.reglas';
+import { contextoDocumentosDirecta } from './documentos/contexto-directa';
+import {
+  datosDocumentoFase3,
+  PLANTILLAS_FASE3_DIRECTA,
+} from './documentos/fase3-documentos.mapper';
+import { renderizarPlantillaDirecta } from './documentos/plantilla-directa';
 import { CAUSAS_DESIERTO_DIRECTA } from './fase2-directa.service';
 import type {
   CaracterDirectaDto,
@@ -28,7 +34,6 @@ import {
   documentosFase3Directa,
   formatoAcuse,
   PREFIJO_DOCUMENTO_FASE3_DIRECTA,
-  TITULOS_FASE3_DIRECTA,
   type DocumentoEmitidoFase3Directa,
   type SeccionDocumentoDirecta,
 } from './fase3.documentos';
@@ -487,7 +492,28 @@ export class Fase3DirectaService {
           : orden.indexOf(d.tipo) >= orden.indexOf(tipo),
       );
       await this.invalidar(tx, expedienteId, obsoletos);
-      const binario = crearDocxDirecta(TITULOS_FASE3_DIRECTA[tipo], secciones);
+      // El Word sale de su plantilla, con los documentos vigentes más el que se emite.
+      const ctx = await contextoDocumentosDirecta(tx, expedienteId);
+      const vigentes = actual.documentos.filter((d) => !obsoletos.includes(d));
+      const binario = renderizarPlantillaDirecta(
+        PLANTILLAS_FASE3_DIRECTA[tipo],
+        datosDocumentoFase3(
+          ctx,
+          tipo,
+          [
+            ...vigentes,
+            {
+              tipo,
+              numero: dto.numero.trim(),
+              fecha: dto.fecha,
+              datos: dto,
+              sentido: dto.sentido,
+              evaluacionId: ganador?.evaluacionId,
+            },
+          ],
+          ganador?.evaluacionId,
+        ),
+      );
       const invitado = ganador
         ? await tx.contratacionDirectaInvitado.findFirst({
             where: { expedienteId, evaluacionId: ganador.evaluacionId },
