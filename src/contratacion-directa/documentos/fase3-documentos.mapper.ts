@@ -76,7 +76,7 @@ interface Oferente {
 
 const recibida = (i: ContratacionDirectaInvitado) => i.estadoRecepcion === 'RECIBIDA';
 /** Porcentaje como lo escribe la Fase 1: "20" o "12,50". */
-const pct = (valor: number | null) =>
+export const pct = (valor: number | null) =>
   valor == null ? SIN_DATO : Number.isInteger(valor) ? String(valor) : bs(valor);
 const cumple = (valor: boolean) => (valor ? 'CUMPLE' : 'NO CUMPLE');
 const tasa = (valor: number | null) =>
@@ -110,7 +110,7 @@ export function oferentesFase3(ctx: ContextoDirecta): Oferente[] {
 }
 
 /** Garantías del expediente: los porcentajes de la Fase 1 y si se retienen. */
-function garantias(ctx: ContextoDirecta) {
+export function garantias(ctx: ContextoDirecta) {
   const ag = datosDe(ctx, 'aspectos-generales');
   const fp = ctx.fasePreparatoria ?? {};
   const laboral = si(ag.requiereGarantiaLaboral) || fp.requiereGarantiaLaboral === true;
@@ -178,7 +178,7 @@ function datosOferente(ctx: ContextoDirecta, o: Oferente) {
 }
 
 /** Números de renglón (1, 2, …) en el orden del presupuesto. */
-function numerosRenglon(ctx: ContextoDirecta, ids: string[]) {
+export function numerosRenglon(ctx: ContextoDirecta, ids: string[]) {
   const numeros = ctx.presupuesto
     .map((item, i) => (item.id && ids.includes(item.id) ? i + 1 : 0))
     .filter(Boolean);

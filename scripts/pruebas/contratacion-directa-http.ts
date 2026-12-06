@@ -108,6 +108,7 @@ interface Formalizacion {
   }[];
   gates: { faseHabilitada: boolean; puedeDeclararDecaimiento: boolean };
   cicloActivo: { acuseSubsiguienteId: string | null } | null;
+  ciclosCerrados: Record<string, { documentoId?: string | null } | null | string | number>[];
 }
 interface Contrato {
   clauses: unknown[];
@@ -615,7 +616,9 @@ async function main() {
       datosDirecta,
     });
     assert(contrato.documentoId);
-    esWord(await http<Buffer>('GET', `${f4}/documentos/${contrato.documentoId}/download`));
+    const word = await http<Buffer>('GET', `${f4}/documentos/${contrato.documentoId}/download`);
+    esWord(word);
+    plantillaLlena(word, 'CONTRATO');
   }
 
   // Precarga: RNC de la Fase 2 (preselecciona SÍ) y supervisión de la Fase 1.
@@ -637,7 +640,17 @@ async function main() {
     numCertificacionIncumplimiento: `CERT-${marca}`,
     montoReadjudicadoBs: 980,
     plazoEjecucionSubsiguiente: 35,
+    plazoTipoSubsiguiente: 'HABILES',
+    montoManoObraSubsiguiente: 300,
+    aplicaEjecucionGarantiaMantenimiento: true,
   };
+  // En CD el número de la certificación es obligatorio.
+  await http(
+    'PUT',
+    `${ciclo}/certificado`,
+    { ...certificado, numCertificacionIncumplimiento: undefined },
+    400,
+  );
   // La fecha de notificación del infractor es editable, pero no anterior al acuse.
   await http(
     'PUT',
@@ -666,6 +679,14 @@ async function main() {
   );
   const cerrado = await http<Formalizacion>('POST', `${ciclo}/cerrar`);
   assert(cerrado.oferentes.some((o) => o.evaluacionId === segundo && o.estatus === 'ADJUDICADO'));
+  // Los cuatro documentos del ciclo con subsiguiente salen de sus plantillas, llenos.
+  const cicloCerrado = cerrado.ciclosCerrados[0];
+  const pasos4 = ['certificado', 'resolucion', 'notificacionInfractor', 'notificacionSubsiguiente'];
+  for (const paso of pasos4) {
+    const id = (cicloCerrado[paso] as { documentoId?: string | null } | null)?.documentoId;
+    assert(id, `El paso ${paso} del decaimiento debe tener su documento`);
+    plantillaLlena(await http<Buffer>('GET', `${f4}/documentos/${id}/download`), paso);
+  }
   await contratoDe(segundo, '2026-11-25');
   // Con el contrato generado ya no procede el decaimiento.
   const contratado = await http<Formalizacion>('GET', f4);

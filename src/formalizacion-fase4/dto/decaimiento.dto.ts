@@ -1,6 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsBoolean,
   IsEnum,
+  IsIn,
   IsISO8601,
   IsInt,
   IsNotEmpty,
@@ -8,6 +10,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   MaxLength,
   Min,
 } from 'class-validator';
@@ -113,6 +116,31 @@ export class CertificadoIncumplimientoDto {
   @IsInt()
   @Min(1)
   plazoEjecucionSubsiguiente?: number;
+
+  @ApiPropertyOptional({
+    enum: ['HABILES', 'CONTINUOS'],
+    description: 'CD: tipo de días del plazo del subsiguiente. Si no viene, continuos',
+  })
+  @IsOptional()
+  @IsIn(['HABILES', 'CONTINUOS'])
+  plazoTipoSubsiguiente?: 'HABILES' | 'CONTINUOS';
+
+  @ApiPropertyOptional({
+    description: 'CD: costo de mano de obra del subsiguiente. Obligatorio con fianza laboral',
+  })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(9999999999999.99)
+  montoManoObraSubsiguiente?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'CD: ordenar la ejecución de la garantía de mantenimiento de la oferta del infractor',
+  })
+  @IsOptional()
+  @IsBoolean()
+  aplicaEjecucionGarantiaMantenimiento?: boolean;
 
   // ── DESIERTO ────────────────────────────────────────────────────────
   @ApiPropertyOptional({ enum: MODALIDADES_DEGRADADAS })

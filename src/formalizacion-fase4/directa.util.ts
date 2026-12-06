@@ -7,6 +7,7 @@ import type { DatosContratoDirectaDto } from './dto/contrato.dto';
 import { extraerTokenIds } from './pildoras.util';
 import { rangoPrelacion } from './prelacion-fase4.util';
 import { fechaLarga } from './tokens-contrato.resolver';
+import { formatDateToSpanishLong } from '../common/utils/date-formatter.util';
 import type { ClausulaContrato } from './types/fase4.types';
 
 export function fechaDirecta(value?: string): Date | null {
@@ -94,6 +95,8 @@ export function tokensContratoDirecta(
     monto_fiel_cumplimiento_letras_cd: base.monto_garantia_fiel_cumplimiento_letras_au_au ?? null,
     num_contrato_cd: datos.numeroContrato ?? null,
     fec_suscripcion_contrato_cd: firma ? fechaLarga(firma) : null,
+    // El cierre del contrato dice "a los 20 días del mes de noviembre del año 2026".
+    fec_suscripcion_contrato_texto_cd: firma ? formatDateToSpanishLong(firma) : null,
     confirma_rnc_habilitado_firma_cd: datos.rncHabilitado ? 'Habilitado' : null,
     fec_consulta_rnc_firma_cd: rnc ? fechaLarga(rnc) : null,
     representante_contratista_au_au:

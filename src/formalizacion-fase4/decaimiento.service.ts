@@ -12,6 +12,8 @@ import { calcularVencimientos } from './dias-habiles.util';
 import { formatoAcuse } from '../contratacion-directa/fase3.documentos';
 import { guardarDocumentoDirecta } from '../contratacion-directa/contratacion-directa.documento';
 import { fechaDirecta } from './directa.util';
+import { contextoDocumentosDirecta } from '../contratacion-directa/documentos/contexto-directa';
+import { garantias } from '../contratacion-directa/documentos/fase3-documentos.mapper';
 import {
   CertificadoIncumplimientoDto,
   CierreDesiertoDto,
@@ -228,6 +230,13 @@ export class DecaimientoService {
         );
       }
     }
+    // En CD el número de la certificación encabeza su documento.
+    if (expediente.esDirecta && !dto.numCertificacionIncumplimiento?.trim()) {
+      throw new BadRequestException('Indique el número de la certificación de incumplimiento.');
+    }
+    const garantiasDirecta = expediente.esDirecta
+      ? garantias(await contextoDocumentosDirecta(this.prisma, expedienteId))
+      : null;
     const fechaCertificacion = this.fecha(dto.fechaCertificacionIncumplimiento);
     if (fechaCertificacion < fechaNotificacion) {
       throw new BadRequestException(
@@ -253,6 +262,10 @@ export class DecaimientoService {
       // El plazo es propio de la oferta del subsiguiente: sin él, su contrato
       // saldría sin plazo de ejecución.
       if (dto.plazoEjecucionSubsiguiente == null) faltantes.push('plazoEjecucionSubsiguiente');
+      // La fianza laboral del subsiguiente se calcula sobre su mano de obra.
+      if (garantiasDirecta?.requiereLaboral && dto.montoManoObraSubsiguiente == null) {
+        faltantes.push('montoManoObraSubsiguiente');
+      }
       if (faltantes.length) {
         throw new BadRequestException(`Faltan datos de la readjudicación: ${faltantes.join(', ')}`);
       }
@@ -325,6 +338,14 @@ export class DecaimientoService {
           montoReadjudicadoParcialBs: dto.montoReadjudicadoParcialBs ?? null,
           montoReadjudicadoBs: dto.montoReadjudicadoBs ?? null,
           plazoEjecucionSubsiguiente: dto.plazoEjecucionSubsiguiente ?? null,
+          plazoTipoSubsiguiente:
+            ciclo.decision === 'SUBSIGUIENTE' ? (dto.plazoTipoSubsiguiente ?? null) : null,
+          montoManoObraSubsiguiente:
+            ciclo.decision === 'SUBSIGUIENTE' ? (dto.montoManoObraSubsiguiente ?? null) : null,
+          // Sin garantía de mantenimiento exigida en la Fase 1 no hay nada que ejecutar.
+          aplicaEjecucionGarantiaMantenimiento:
+            dto.aplicaEjecucionGarantiaMantenimiento === true &&
+            (garantiasDirecta?.mantenimiento ?? 0) > 0,
           modalidadDegradadaSugerida: dto.modalidadDegradadaSugerida ?? null,
           renglonesAfectadosDecaimiento: dto.renglonesAfectadosDecaimiento ?? null,
           certificadoGeneradoAt: new Date(),

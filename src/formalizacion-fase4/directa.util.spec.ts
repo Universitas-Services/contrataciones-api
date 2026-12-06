@@ -8,6 +8,7 @@ import {
   variablesContratoDirecta,
 } from './directa.util';
 import { crearContratoDirectaDocx } from './documentos-directa';
+import { contextoDirecta } from '../contratacion-directa/documentos/fases-documentos.fixture';
 import { FormalizacionFase4Service } from './formalizacion-fase4.service';
 import type { OferenteFase4 } from './types/fase4.types';
 import { condicionesDe } from './bloques-contrato';
@@ -113,12 +114,16 @@ describe('Formalización de Contratación Directa', () => {
       },
     });
     expect(variablesContratoDirecta(clauses, completos)).toEqual([]);
-    const documento = crearContratoDirectaDocx(completos, clauses, {
-      bloques: condicionesDe(null),
-      firmas: {},
-      fechaFirma: '20 de noviembre de 2026',
-    });
+    const documento = crearContratoDirectaDocx(
+      contextoDirecta(),
+      completos,
+      [...clauses, { titulo: '', cuerpoHtml: '<p></p>' }],
+      condicionesDe(null),
+    );
     const xml = new PizZip(documento).file('word/document.xml')?.asText();
+    const plano = xml?.replace(/<[^>]+>/g, '');
+    expect(plano).toContain('CLÁUSULA PRIMERA: EJECUCIÓN');
+    expect(plano).not.toContain('CLÁUSULA SEGUNDA');
     expect(xml).toContain('CONT-CD-01');
     expect(xml).toContain('Desde la firma');
     expect(xml).toContain('Registro 33 &amp; 34');
