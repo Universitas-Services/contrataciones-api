@@ -112,6 +112,27 @@ export function motivoDescalificacion(ctx: ContextoDirecta, invitado: Contrataci
   };
 }
 
+const normalizado = (valor: string) =>
+  valor.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/**
+ * "Director General de Alcaldía X", salvo que el cargo ya nombre al ente: con
+ * "Gobernador del Estado Miranda" y "Gobernación del Estado Miranda" no se repite.
+ * Se compara el nombre completo o, sin su primera palabra, la jurisdicción
+ * ("del Estado Miranda"), si tiene al menos tres palabras.
+ */
+export function cargoConEnte(cargo: string, ente: string | null | undefined): string {
+  // Sin ente o sin cargo queda igual que antes: "<cargo> de <ente>", con el faltante a la vista.
+  const nombre = ente?.trim() || SIN_DATO;
+  if (nombre === SIN_DATO || cargo === SIN_DATO) return `${cargo} de ${nombre}`;
+  const c = normalizado(cargo);
+  const e = normalizado(nombre);
+  const jurisdiccion = e.split(' ').slice(1);
+  const yaLoNombra =
+    c.includes(e) || (jurisdiccion.length >= 3 && c.includes(jurisdiccion.join(' ')));
+  return yaLoNombra ? cargo : `${cargo} de ${nombre}`;
+}
+
 /** Quien firma por el ente: la Máxima Autoridad o su delegado. */
 export function firmanteCd(ctx: ContextoDirecta) {
   const f = firmante(ctx);
@@ -119,6 +140,7 @@ export function firmanteCd(ctx: ContextoDirecta) {
     nombre_firmante_cd: f.nombre,
     cedula_firmante_cd: f.cedula,
     cargo_firmante_cd: f.cargo,
+    cargo_firmante_ente_cd: cargoConEnte(f.cargo, ctx.ente.nombre),
     designacion_firmante_cd: f.designacion,
   };
 }

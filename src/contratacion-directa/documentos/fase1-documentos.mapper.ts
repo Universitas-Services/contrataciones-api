@@ -587,7 +587,8 @@ export function datosCondiciones(ctx: ContextoFase1) {
     nom_moneda_extranjera_cd: txt(ag.moneda),
     aplica_crs_cd: ctx.aplicaCrs,
     porcentaje_responsabilidad_social_cd: txt(ag.porcentajeCrs),
-    forma_responsabilidad_social_cd: txt(ag.formaCrs),
+    // Las plantillas escriben el punto después de la marca.
+    forma_responsabilidad_social_cd: txt(cadena(ag.formaCrs).replace(/[\s.]+$/, '')),
     porcentaje_fiel_cumplimiento_cd: txt(ag.porcentajeFielCumplimiento),
     retencion_fiel_cumplimiento_cd: si(ag.retencionFielCumplimiento),
     requiere_garantia_laboral_cd: si(ag.requiereGarantiaLaboral),
