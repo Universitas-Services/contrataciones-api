@@ -38,6 +38,7 @@ import {
   type DesiertoFase2Guardado,
 } from './documentos/fase2-documentos.mapper';
 import { renderizarPlantillaDirecta } from './documentos/plantilla-directa';
+import { conModelosRecaudo } from './modelos-recaudo-directa';
 
 const POSICIONES = [
   'Primera',
@@ -123,7 +124,7 @@ export class Fase2DirectaService {
     const procesados = expedientesProcesados(invitados);
     const hayCalificados = invitados.some((i) => i.resultado === 'CALIFICADO');
     const huboOferta = invitados.some((i) => i.estadoRecepcion === 'RECIBIDA');
-    const criterios = criteriosEvaluacion(modulos);
+    const criterios = criteriosEvaluacion(await conModelosRecaudo(db, modulos));
     const legal = modulos['calificacion-legal']?.datos ?? {};
     // La oferta se registra con IVA, así que se compara contra el total con IVA (MM7).
     const presupuesto = montosDesdeSubtotal(Number(total._sum.totalItem ?? 0));

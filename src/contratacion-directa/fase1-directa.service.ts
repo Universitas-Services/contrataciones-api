@@ -37,6 +37,7 @@ import {
 } from './contratacion-directa.reglas';
 import { documentoDirectaSelect, guardarDocumentoDirecta } from './contratacion-directa.documento';
 import { renderizarPlantillaDirecta } from './documentos/plantilla-directa';
+import { conModelosRecaudo } from './modelos-recaudo-directa';
 import {
   datosActaInicio,
   datosActividadesPrevias,
@@ -146,7 +147,7 @@ export class Fase1DirectaService {
       }
     }
     return {
-      modulos,
+      modulos: await conModelosRecaudo(db, modulos),
       invitados,
       documentos,
       cerrada,
