@@ -14,7 +14,10 @@ import {
   ParseFilePipe,
   MaxFileSizeValidator,
   FileTypeValidator,
+  Req,
 } from '@nestjs/common';
+import type { Request } from 'express';
+import { conUrlPublica, origenSolicitud } from './modelos-recaudo';
 import { AuthGuard } from '@nestjs/passport';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
@@ -61,8 +64,10 @@ export class DocumentosEjemploController {
       'documento. Admite paginación, búsqueda y filtro por estado.',
   })
   @ApiResponse({ status: 200, description: 'Listado obtenido exitosamente' })
-  findAll(@Query() query: QueryDocumentoEjemploDto) {
-    return this.service.findAll(query);
+  async findAll(@Query() query: QueryDocumentoEjemploDto, @Req() req: Request) {
+    const resultado = await this.service.findAll(query);
+    const origen = origenSolicitud(req);
+    return { ...resultado, data: resultado.data.map((doc) => conUrlPublica(doc, origen)) };
   }
 
   @Get(':codigo')
@@ -75,8 +80,12 @@ export class DocumentosEjemploController {
   })
   @ApiResponse({ status: 200, description: 'Documento encontrado' })
   @ApiResponse({ status: 404, description: 'No existe un documento con ese código' })
-  findOne(@Param('codigo') codigo: string, @Query() query: ModalidadDocumentoEjemploDto) {
-    return this.service.findOne(codigo, query.modalidad);
+  async findOne(
+    @Param('codigo') codigo: string,
+    @Query() query: ModalidadDocumentoEjemploDto,
+    @Req() req: Request,
+  ) {
+    return conUrlPublica(await this.service.findOne(codigo, query.modalidad), origenSolicitud(req));
   }
 
   @Post()

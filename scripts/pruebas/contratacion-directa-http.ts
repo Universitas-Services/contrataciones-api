@@ -22,6 +22,8 @@ assert(
 
 const prisma = new PrismaClient();
 const marca = randomUUID().slice(0, 8);
+const modeloRecaudo = async (codigo: string) =>
+  (await prisma.documentoEjemplo.findUniqueOrThrow({ where: { codigo } })).id;
 let token = '';
 let pasos = 0;
 
@@ -91,6 +93,7 @@ interface Adjudicacion {
   };
 }
 interface Evaluacion {
+  criterios: Record<string, { id: string; modeloEjemploId?: string }[]>;
   invitados: Invitado[];
   documentos: Documento[];
   causalSugerida: number | null;
@@ -237,15 +240,25 @@ async function preparar(
           })),
         },
       }
-    : baseModulos;
+    : {
+        ...baseModulos,
+        'calificacion-legal': { ...baseModulos['calificacion-legal'], permiteDeclaracionRif: true },
+      };
   for (const [modulo, datos] of Object.entries(modulos)) {
     await http('PUT', `${cd}/fase-1/modulos/${modulo}`, { estado: 'COMPLETADO', datos });
   }
   await http('POST', `${cd}/fase-1/presupuesto`, presupuestoDirecta);
   // El presupuesto se devuelve sin IVA, con el IVA del 16 % y con el total (MM7).
-  const { presupuesto } = await http<{
+  const { presupuesto, modulos: leidos } = await http<{
     presupuesto: { subtotal: number; iva: number; total: number };
+    modulos: Record<string, { datos: { criterios: { id: string; modeloEjemploId?: string }[] } }>;
   }>('GET', `${cd}/fase-1`);
+  // El RIF con declaración jurada permitida trae su modelo fijo; con soporte propio, no.
+  const modeloRif = leidos['calificacion-legal'].datos.criterios.find((c) => c.id === 'rif');
+  assert.equal(
+    modeloRif?.modeloEjemploId,
+    recaudo ? undefined : await modeloRecaudo('cd-mod-dj-rif'),
+  );
   assert.equal(presupuesto.iva, Math.round(presupuesto.subtotal * 16) / 100);
   assert.equal(presupuesto.total, Math.round((presupuesto.subtotal + presupuesto.iva) * 100) / 100);
   let invitados: Invitado[] = [];
@@ -367,6 +380,8 @@ async function verificarDesiertosFase2(unidadId: string, pdf: Uint8Array<ArrayBu
       );
     }
     const antes = await http<Evaluacion>('GET', `${cd}/fase-2`);
+    // El evaluador ve el modelo del RIF en el centro de evaluación.
+    assert.equal(antes.criterios.LEGAL[0].modeloEjemploId, await modeloRecaudo('cd-mod-dj-rif'));
     assert.equal(antes.causalSugerida, causal === 3 ? null : causal);
     assert.equal(antes.puedeAvanzar, false);
     await http('POST', `${cd}/fase-2/cerrar`, undefined, 409);
@@ -474,6 +489,20 @@ async function main() {
     },
   );
   token = sesion.access_token;
+  // Los 8 modelos de recaudo están en el catálogo de CD con url absoluta y se descargan sin sesión.
+  const catalogo = await http<
+    { codigo: string; url: string }[] | { data: { codigo: string; url: string }[] }
+  >('GET', '/documentos-ejemplo?modalidad=CONTRATACION_DIRECTA');
+  const modelos = (Array.isArray(catalogo) ? catalogo : catalogo.data).filter((d) =>
+    d.codigo.startsWith('cd-mod-'),
+  );
+  assert.equal(modelos.length, 8);
+  for (const modelo of modelos) {
+    assert.equal(modelo.url, new URL(`/modelos-recaudo/${modelo.codigo}`, base).href);
+    const respuesta = await fetch(modelo.url);
+    assert.equal(respuesta.status, 200, modelo.url);
+    new PizZip(Buffer.from(await respuesta.arrayBuffer())).file('word/document.xml')!.asText();
+  }
   const unidad = await prisma.unidadContratante.findFirstOrThrow({
     where: { enteId: sesion.user.ente.id, deletedAt: null },
   });

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { DocumentosEjemploService } from './documentos-ejemplo.service';
 import { DocumentosEjemploController } from './documentos-ejemplo.controller';
+import { ModelosRecaudoController } from './modelos-recaudo.controller';
 import { PrismaModule } from '../database/prisma.module';
 
 /**
@@ -10,7 +11,7 @@ import { PrismaModule } from '../database/prisma.module';
 @Module({
   imports: [PrismaModule],
   providers: [DocumentosEjemploService],
-  controllers: [DocumentosEjemploController],
+  controllers: [DocumentosEjemploController, ModelosRecaudoController],
   exports: [DocumentosEjemploService],
 })
 export class DocumentosEjemploModule {}
