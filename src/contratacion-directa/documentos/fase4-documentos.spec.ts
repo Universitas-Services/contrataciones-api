@@ -176,6 +176,80 @@ describe('Documentos de la Fase 4 de Contratación Directa', () => {
     }
   });
 
+  it('la resolución y los oficios solo afirman lapsos vencidos con las causales de plazo', () => {
+    const desistimiento =
+      'la manifestación expresa de desistimiento o no sostenimiento de la oferta';
+    const rechazo = { causalDecaimiento: 'RECHAZO EXPRESO' };
+    const desierto = { decision: 'DESIERTO', subsiguienteEvaluacionId: null } as const;
+
+    const resolucion = generar('RESOLUCION_DECAIMIENTO', ciclo());
+    expect(resolucion).toContain(
+      'VISTO: La Certificación Administrativa de Vencimiento de Lapsos y Hechos Relacionados',
+    );
+    expect(resolucion).toContain(
+      'del vencimiento de pleno derecho de los lapsos perentorios de ley (',
+    );
+    const resolucionRechazo = generar('RESOLUCION_DECAIMIENTO', ciclo(rechazo));
+    limpio(resolucionRechazo);
+    expect(resolucionRechazo).toContain(
+      'VISTO: La Certificación Administrativa de Hechos Relacionados con la Falta de Formalización Contractual N° CERT-1',
+    );
+    expect(resolucionRechazo).toContain(
+      `que impiden el perfeccionamiento del contrato, habiéndose comprobado que el referido adjudicatario incurrió en: ${desistimiento}`,
+    );
+    expect(resolucionRechazo).not.toMatch(/Vencimiento de Lapsos|pleno derecho de los lapsos/);
+    for (const t of [resolucion, resolucionRechazo]) {
+      expect(t).toContain('en concordancia con los Artículos 48 y 110 de la Ley');
+      expect(t).toContain('desista o no sostenga su oferta, suministre información falsa');
+      expect(t).toContain(
+        'incumplimiento de las obligaciones y requisitos de formalización contractual (',
+      );
+    }
+
+    expect(generar('NOTIFICACION_DECAIMIENTO', ciclo())).toContain(
+      'han VENCIDO DE PLENO DERECHO, según se certificó en la Certificación Administrativa de Vencimiento de Lapsos y Hechos Relacionados con la Falta de Formalización Contractual N° CERT-1 de fecha ',
+    );
+    const oficioRechazo = generar('NOTIFICACION_DECAIMIENTO', ciclo(rechazo));
+    limpio(oficioRechazo);
+    expect(oficioRechazo).toContain(
+      `se le informa formalmente que ha quedado debidamente comprobado en el expediente administrativo que su representada incurrió en la causal de incumplimiento consistente en: ${desistimiento}`,
+    );
+    expect(oficioRechazo).toContain(
+      'conforme a lo asentado en la Certificación Administrativa de Hechos Relacionados con la Falta de Formalización Contractual N° CERT-1 de fecha ',
+    );
+    expect(oficioRechazo).not.toMatch(/VENCIDO|Vencimiento de Lapsos/);
+
+    expect(generar('NOTIFICACION_ADJUDICACION_SUBSIGUIENTE', ciclo(rechazo))).toContain(
+      'contra el adjudicatario inicial por incumplimiento de las obligaciones y requisitos de formalización contractual,',
+    );
+
+    for (const caracterSnapshot of ['TOTAL', 'PARCIAL'] as const) {
+      const fin = generar(
+        'NOTIFICACION_FIN_PROCEDIMIENTO',
+        ciclo({ ...desierto, caracterSnapshot }),
+      );
+      expect(fin).toContain(
+        'No obstante, habiendo transcurrido íntegramente los lapsos perentorios',
+      );
+      const finRechazo = generar(
+        'NOTIFICACION_FIN_PROCEDIMIENTO',
+        ciclo({ ...desierto, ...rechazo, caracterSnapshot }),
+      );
+      limpio(finRechazo);
+      expect(finRechazo).toContain(
+        `No obstante, habiéndose verificado en el expediente administrativo que el referido beneficiario incurrió en un supuesto legal que impide la formalización del contrato (${desistimiento}`,
+      );
+      expect(finRechazo).toContain(
+        '), conforme a los Artículos 48, 109 y 110 de la LCP, la Máxima',
+      );
+      expect(finRechazo).not.toMatch(/habiendo transcurrido|lapsos perentorios de ley/);
+      for (const t of [fin, finRechazo]) {
+        expect(t).toContain('Declarado el decaimiento de la adjudicación');
+        expect(t).not.toContain('pleno derecho');
+      }
+    }
+  });
+
   it('la modalidad del CRS no duplica el punto final', () => {
     const ctx = expediente();
     ctx.modulos['aspectos-generales']!.datos = {
