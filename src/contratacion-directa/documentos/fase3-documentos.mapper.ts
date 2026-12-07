@@ -305,8 +305,9 @@ export function datosFase3(ctx: ContextoDirecta, documentos: DocumentoFase3Doc[]
     aplica_emergencia_cd: ctx.expediente.numeralCausal === '4',
     aplica_crs_cd: ctx.aplicaCrs,
     porcentaje_responsabilidad_social_cd: txt(ag.porcentajeCrs),
-    modalidad_crs_cd: txt(ag.modalidadCrs),
-    forma_responsabilidad_social_cd: largo(ag.formaCrs),
+    // Las plantillas escriben el punto después de la marca.
+    modalidad_crs_cd: txt(cadena(ag.modalidadCrs).replace(/[\s.]+$/, '')),
+    forma_responsabilidad_social_cd: largo(ag.formaCrs).replace(/[\s.]+$/, ''),
     requiere_garantia_laboral_cd: g.requiereLaboral,
     porcentaje_fiel_cumplimiento_cd: pct(g.fiel),
     porcentaje_garantia_laboral_cd: pct(g.laboral),

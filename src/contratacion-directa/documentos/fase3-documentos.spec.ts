@@ -149,6 +149,21 @@ describe('Documentos de la Fase 3 de Contratación Directa', () => {
     expect(r).toContain('CUARTO: SE ORDENA');
   });
 
+  it('la forma y la modalidad del CRS no duplican el punto final', () => {
+    const ctx = total();
+    ctx.modulos['aspectos-generales']!.datos = {
+      ...(ctx.modulos['aspectos-generales']?.datos ?? {}),
+      modalidadCrs: 'Aporte social.',
+      formaCrs: 'Dotación de equipos médicos. ',
+    };
+    const r = generar(ctx, 'resolucion');
+    expect(r).toContain('términos: Dotación de equipos médicos.');
+    expect(r).not.toContain('..');
+    const i = generar(ctx, 'informe');
+    expect(i).toContain('bajo la modalidad de Aporte social (Art. 31 LCP)');
+    expect(i).not.toContain('..');
+  });
+
   it('la resolución numera el RESUELVE según las reservas y el desierto parcial', () => {
     const r = generar(total(), 'resolucion');
     expect(r).toContain('a los 28 días del mes de noviembre del año 2026');

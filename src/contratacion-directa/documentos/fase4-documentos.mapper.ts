@@ -9,7 +9,7 @@ import {
   plazoTexto,
   type ContextoDirecta,
 } from './contexto-directa';
-import { bs, cedula, comunes, datosDe, fecha, txt } from './fase1-documentos.mapper';
+import { bs, cadena, cedula, comunes, datosDe, fecha, txt } from './fase1-documentos.mapper';
 import { firmanteCd } from './fase2-documentos.mapper';
 import { garantias, numerosRenglon, pct } from './fase3-documentos.mapper';
 import { SIN_DATO } from './plantilla-directa';
@@ -35,6 +35,9 @@ export type CicloDirectaDoc = Omit<
   DecaimientoFase4,
   'createdAt' | 'updatedAt' | 'deletedAt' | 'createdBy' | 'updatedBy'
 >;
+
+/** Causales que se configuran al vencer un lapso: garantías (5 días) o firma (8 días). */
+const CAUSALES_DE_PLAZO = new Set(['NO CONSIGNÓ GARANTÍAS', 'NO FIRMÓ CONTRATO']);
 
 const iso = (valor: Date | null | undefined) => (valor ? valor.toISOString().slice(0, 10) : null);
 
@@ -126,7 +129,8 @@ function comunesFase4(ctx: ContextoDirecta) {
     retencion_garantia_laboral_cd: g.retencionLaboral,
     aplica_crs_cd: ctx.aplicaCrs,
     porcentaje_responsabilidad_social_cd: txt(ag.porcentajeCrs),
-    modalidad_crs_cd: txt(ag.modalidadCrs),
+    // Las plantillas escriben el punto después de la marca.
+    modalidad_crs_cd: txt(cadena(ag.modalidadCrs).replace(/[\s.]+$/, '')),
   };
 }
 
@@ -151,6 +155,7 @@ export function datosCicloDirecta(
   // Garantía de mantenimiento: solo si la Fase 1 la exigió y el certificado la ordenó.
   const aplicaGarantia = ciclo.aplicaEjecucionGarantiaMantenimiento && (g.mantenimiento ?? 0) > 0;
   const base = aplicaGarantia ? 2 : 1;
+  const esCausalPlazo = CAUSALES_DE_PLAZO.has(ciclo.causalDecaimiento ?? '');
 
   const monto = decimal(parcial ? ciclo.montoReadjudicadoParcialBs : ciclo.montoReadjudicadoBs);
   const fiel = montoDoble(monto != null && g.fiel != null ? (monto * g.fiel) / 100 : null);
@@ -175,6 +180,10 @@ export function datosCicloDirecta(
     existe_opcion_subsiguiente_cd: subsiguiente,
     no_existe_opcion_subsiguiente_cd: !subsiguiente,
     aplica_ejecucion_garantia_mantenimiento_cd: aplicaGarantia,
+    // Solo las causales de plazo certifican lapsos vencidos; un desistimiento puede
+    // certificarse antes de que venzan (documentación, p. 260).
+    es_causal_plazo_cd: esCausalPlazo,
+    numeral_hechos_certificado_cd: esCausalPlazo ? '3.' : 'II.',
 
     // Numeración del RESUELVE: el SEGUNDO es la ejecución de la garantía, si aplica.
     numeral_accion_principal_decaimiento_cd: ordinal(base + 1),

@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import PizZip from 'pizzip';
 import { renderizarPlantillaDirecta, SIN_DATO } from './plantilla-directa';
 import {
+  cargoConEnte,
   datosInformeDesierto,
   datosNotificacionDesierto,
   datosResolucionDesierto,
@@ -95,6 +96,30 @@ describe('Documentos del desierto de la Fase 2 de Contratación Directa', () => 
     const tres = texto('cd-f2-informe-desierto.docx', datosInformeDesierto(ctx, desierto(3)));
     expect(tres).toContain('(Proveedor 1 C.A. - RIF: J-00000001-0; Beta C.A. - RIF: J-2)');
     expect(tres).not.toContain('NO SE RECIBIÓ OFERTA ALGUNA');
+  });
+
+  it('el cargo del firmante no repite el ente que ya nombra', () => {
+    const ente = 'Gobernación del Estado Miranda';
+    expect(cargoConEnte('Gobernador del Estado Miranda', ente)).toBe(
+      'Gobernador del Estado Miranda',
+    );
+    expect(cargoConEnte('Secretario General de Gobernación del Estado Miranda', ente)).toBe(
+      'Secretario General de Gobernación del Estado Miranda',
+    );
+    expect(cargoConEnte('Director General', ente)).toBe(
+      'Director General de Gobernación del Estado Miranda',
+    );
+    expect(cargoConEnte('Alcaldesa del Municipio Sucre', 'Alcaldía del Municipio Sucre')).toBe(
+      'Alcaldesa del Municipio Sucre',
+    );
+    expect(cargoConEnte(SIN_DATO, ente)).toBe(`${SIN_DATO} de ${ente}`);
+
+    const ctx = contextoDirecta('obras');
+    ctx.ente = { ...ctx.ente, nombre: ente };
+    ctx.autoridad = { ...ctx.autoridad!, cargoOficialDelegado: 'Gobernador del Estado Miranda' };
+    const res = texto('cd-f2-resolucion-desierto.docx', datosResolucionDesierto(ctx, desierto(2)));
+    expect(res).toContain('Gobernador del Estado Miranda');
+    expect(res).not.toContain('Miranda de Gobernación');
   });
 
   it('la resolución fecha en texto y firma la autoridad o su delegado', () => {

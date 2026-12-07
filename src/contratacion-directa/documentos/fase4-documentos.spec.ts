@@ -155,6 +155,38 @@ describe('Documentos de la Fase 4 de Contratación Directa', () => {
     sinFaltantes(t);
   });
 
+  it('el certificado solo afirma lapsos vencidos con las causales de plazo', () => {
+    const plazo = generar('CERTIFICADO_INCUMPLIMIENTO', ciclo());
+    expect(plazo).toContain('CERTIFICACIÓN ADMINISTRATIVA DE VENCIMIENTO DE LAPSOS Y HECHOS');
+    expect(plazo).toContain('II. CERTIFICACIÓN DE VENCIMIENTO DE LAPSOS PERENTORIOS');
+    expect(plazo).toContain('3. HECHOS RELACIONADOS CON VENCIMIENTO DE LAPSOS Y HECHOS');
+    expect(plazo).toContain('Habiendo transcurrido íntegramente los plazos legales señalados, la');
+
+    for (const causal of ['RECHAZO EXPRESO', 'INFORMACIÓN FALSA', 'RNC NO HABILITADO']) {
+      const t = generar('CERTIFICADO_INCUMPLIMIENTO', ciclo({ causalDecaimiento: causal }));
+      limpio(t);
+      sinFaltantes(t);
+      expect(t).toContain(
+        'CERTIFICACIÓN ADMINISTRATIVA DE HECHOS RELACIONADOS CON LA FALTA DE FORMALIZACIÓN',
+      );
+      expect(t).toContain('ASUNTO: Certificación de Incumplimiento de Formalización Contractual.');
+      expect(t).toContain('II. HECHOS RELACIONADOS CON LA FALTA DE FORMALIZACIÓN CONTRACTUAL');
+      expect(t).toContain('La empresa adjudicataria Proveedor');
+      expect(t).not.toMatch(/venció|Habiendo transcurrido|CERTIFICACIÓN DE VENCIMIENTO/);
+    }
+  });
+
+  it('la modalidad del CRS no duplica el punto final', () => {
+    const ctx = expediente();
+    ctx.modulos['aspectos-generales']!.datos = {
+      ...(ctx.modulos['aspectos-generales']?.datos ?? {}),
+      modalidadCrs: 'Aporte en especie. ',
+    };
+    const t = generar('RESOLUCION_DECAIMIENTO', ciclo(), ctx);
+    expect(t).toContain('bajo la modalidad de Aporte en especie.');
+    expect(t).not.toContain('..');
+  });
+
   it('la resolución numera el RESUELVE según la garantía de mantenimiento', () => {
     const sin = generar('RESOLUCION_DECAIMIENTO', ciclo());
     expect(sin).toContain('a los 30 días del mes de noviembre del año 2026');
