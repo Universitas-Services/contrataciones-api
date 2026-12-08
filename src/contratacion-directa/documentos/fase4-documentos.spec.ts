@@ -162,6 +162,15 @@ describe('Documentos de la Fase 4 de Contratación Directa', () => {
     expect(plazo).toContain('3. HECHOS RELACIONADOS CON VENCIMIENTO DE LAPSOS Y HECHOS');
     expect(plazo).toContain('Habiendo transcurrido íntegramente los plazos legales señalados, la');
 
+    for (const causal of ['NO FIRMÓ CONTRATO', 'RECHAZO EXPRESO', 'INFORMACIÓN FALSA']) {
+      // La recomendación es la misma con todas las causales (texto de Misael).
+      const t = generar('CERTIFICADO_INCUMPLIMIENTO', ciclo({ causalDecaimiento: causal }));
+      expect(t).toContain(
+        'por incumplimiento de las obligaciones y requisitos de formalización contractual, dejando',
+      );
+      expect(t).not.toContain('plazos perentorios de formalización');
+    }
+
     for (const causal of ['RECHAZO EXPRESO', 'INFORMACIÓN FALSA', 'RNC NO HABILITADO']) {
       const t = generar('CERTIFICADO_INCUMPLIMIENTO', ciclo({ causalDecaimiento: causal }));
       limpio(t);

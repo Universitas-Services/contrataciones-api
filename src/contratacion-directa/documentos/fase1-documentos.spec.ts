@@ -254,6 +254,15 @@ describe('Documentos de la Fase 1 de Contratación Directa', () => {
       ]);
     });
 
+    it('el modelo de declaración del RIF se dirige a la Unidad Contratante', () => {
+      const t = texto('cd-condiciones.docx', {
+        ...datosCondiciones(contextoFase1('bienes')),
+        sustituto_dj_rif_vigente_cd: true,
+      });
+      expect(t).toContain('para que la Unidad Contratante proceda a su verificación digital');
+      expect(t).not.toMatch(/Comisión de\s+Contrataciones/);
+    });
+
     it('los criterios financieros y técnicos predeterminados y los personalizados', () => {
       const datos = datosCondiciones(contextoFase1('bienes'));
       expect(datos.integridad_capital_cd).toBe(true);
