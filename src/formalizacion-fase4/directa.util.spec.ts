@@ -169,7 +169,7 @@ describe('Formalización de Contratación Directa', () => {
       CLAUSULAS_GENERICAS_SEED: Array<{ titulo: string; cuerpo: string }>;
     }>('../../prisma/data/clausulas-genericas.data');
     const ejecucion = CLAUSULAS_GENERICAS_SEED.find((c) => c.titulo === 'EJECUCIÓN DEL CONTRATO')!;
-    const tokens = {
+    const tokens: Record<string, string | null> = {
       ...tokensContratoDirecta({}, datos),
       nomenclatura_proceso_au_au: 'CD-2026-001',
     };
