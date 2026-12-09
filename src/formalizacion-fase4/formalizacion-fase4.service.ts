@@ -758,6 +758,7 @@ export class FormalizacionFase4Service {
         datos,
         estado.fechaNotificacion ?? null,
         variablesContratoDirecta(clauses, tokens),
+        estado.fechaVencimientoFirmaContrato ?? null,
       );
     }
 

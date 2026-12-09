@@ -39,8 +39,42 @@ describe('Formalización de Contratación Directa', () => {
     ).toThrow('RNC');
     expect(() =>
       exigirContratoDirectaCompleto({ ...datos, fechaFirma: '2026-11-12' }, notificacion, []),
-    ).toThrow('posterior o igual');
+    ).toThrow('no puede ser anterior a la notificación (16/11/2026)');
     expect(() => exigirContratoDirectaCompleto(datos, notificacion, [])).not.toThrow();
+    // MAN-37: suscripción hasta el límite de firma; consulta SNC entre notificación y firma.
+    const limite = fechaDirecta('2026-11-26');
+    expect(() =>
+      exigirContratoDirectaCompleto(
+        { ...datos, fechaFirma: '2026-11-27' },
+        notificacion,
+        [],
+        limite,
+      ),
+    ).toThrow('posterior al límite de firma (26/11/2026)');
+    expect(() =>
+      exigirContratoDirectaCompleto(
+        { ...datos, fechaFirma: '2026-11-26' },
+        notificacion,
+        [],
+        limite,
+      ),
+    ).not.toThrow();
+    expect(() =>
+      exigirContratoDirectaCompleto(
+        { ...datos, fechaConsultaRnc: '2026-11-15' },
+        notificacion,
+        [],
+        limite,
+      ),
+    ).toThrow('entre la notificación de la adjudicación y la suscripción');
+    expect(() =>
+      exigirContratoDirectaCompleto(
+        { ...datos, fechaConsultaRnc: '2026-11-21' },
+        notificacion,
+        [],
+        limite,
+      ),
+    ).toThrow('entre la notificación');
     expect(fechaDirecta('2026-02-30')).toBeNull();
   });
 

@@ -4,6 +4,7 @@ import {
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
+import { exigirNoPosteriorAHoy } from '../common/utils/fecha-no-futura.util';
 import { PrismaService } from '../database/prisma.service';
 import type { UsuarioActual } from '../common/types/usuario-actual.type';
 import { FormalizacionFase4Service } from './formalizacion-fase4.service';
@@ -238,6 +239,7 @@ export class DecaimientoService {
       ? garantias(await contextoDocumentosDirecta(this.prisma, expedienteId))
       : null;
     const fechaCertificacion = this.fecha(dto.fechaCertificacionIncumplimiento);
+    exigirNoPosteriorAHoy(fechaCertificacion, 'La fecha de la certificación de incumplimiento');
     if (fechaCertificacion < fechaNotificacion) {
       throw new BadRequestException(
         'La fecha de certificación no puede ser anterior a la de notificación de la adjudicación.',
@@ -616,6 +618,7 @@ export class DecaimientoService {
     if (!fechaEfectiva || !archivo?.buffer?.length) {
       throw new BadRequestException('Indique la fecha efectiva y adjunte el acuse firmado.');
     }
+    exigirNoPosteriorAHoy(fechaEfectiva, 'La fecha del acuse');
     const { mimeType, extension } = formatoAcuse(archivo);
     await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id_expediente_au_au" FROM "tb_expediente_contratacion"

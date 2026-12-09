@@ -7,7 +7,7 @@ import type { DatosContratoDirectaDto } from './dto/contrato.dto';
 import { extraerTokenIds } from './pildoras.util';
 import { rangoPrelacion } from './prelacion-fase4.util';
 import { fechaLarga } from './tokens-contrato.resolver';
-import { formatDateToSpanishLong } from '../common/utils/date-formatter.util';
+import { formatDateToSpanishLong, formatToDDMMYYYY } from '../common/utils/date-formatter.util';
 import type { ClausulaContrato } from './types/fase4.types';
 
 export function fechaDirecta(value?: string): Date | null {
@@ -136,6 +136,7 @@ export function exigirContratoDirectaCompleto(
   datos: DatosContratoDirectaDto,
   fechaNotificacion: Date | null,
   faltantes: string[],
+  limiteFirma: Date | null = null,
 ) {
   const firma = fechaDirecta(datos.fechaFirma);
   const consulta = fechaDirecta(datos.fechaConsultaRnc);
@@ -148,9 +149,20 @@ export function exigirContratoDirectaCompleto(
       'Confirme la habilitación en el RNC y la fecha de consulta. Si no está habilitado, tramite el decaimiento.',
     );
   }
-  if (firma < fechaNotificacion || consulta > firma) {
+  if (firma < fechaNotificacion) {
     throw new BadRequestException(
-      'La firma debe ser posterior o igual a la notificación y la consulta RNC no puede ser posterior a la firma.',
+      `La fecha de suscripción no puede ser anterior a la notificación (${formatToDDMMYYYY(fechaNotificacion)}).`,
+    );
+  }
+  // Lapso de 8 días hábiles del Art. 117 LCP: vencido, corresponde el decaimiento.
+  if (limiteFirma && firma > limiteFirma) {
+    throw new BadRequestException(
+      `La fecha de suscripción no puede ser posterior al límite de firma (${formatToDDMMYYYY(limiteFirma)}).`,
+    );
+  }
+  if (consulta < fechaNotificacion || consulta > firma) {
+    throw new BadRequestException(
+      'La consulta del RNC debe estar entre la notificación de la adjudicación y la suscripción.',
     );
   }
   if (

@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, type ContratacionDirectaInvitado } from '@prisma/client';
+import { exigirNoPosteriorAHoy } from '../common/utils/fecha-no-futura.util';
 import { PrismaService } from '../database/prisma.service';
 import type { UsuarioActual } from '../common/types/usuario-actual.type';
 import { ContratacionDirectaAcceso, type ExpedienteDirecta } from './contratacion-directa.acceso';
@@ -583,6 +584,7 @@ export class Fase2DirectaService {
     datos: DatosDirecta,
   ) {
     const dia = fecha(datos, 'fecha');
+    exigirNoPosteriorAHoy(dia, 'La fecha de recepción de la oferta');
     const horaRecepcion = hora(datos, 'hora');
     const logistica = config['acta-inicio-invitacion']?.datos ?? {};
     if (
