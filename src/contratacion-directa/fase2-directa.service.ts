@@ -121,7 +121,9 @@ export class Fase2DirectaService {
       fase1Cerrada &&
       !cerrada &&
       !desierto &&
-      !['ANULADO', 'DESIERTO', 'ADJUDICADO', 'CONTRATADO'].includes(expediente.estatusProceso);
+      !['ANULADO', 'DESIERTO', 'ADJUDICADO', 'CONTRATADO', 'CERRADO'].includes(
+        expediente.estatusProceso,
+      );
     const procesados = expedientesProcesados(invitados);
     const hayCalificados = invitados.some((i) => i.resultado === 'CALIFICADO');
     const huboOferta = invitados.some((i) => i.estadoRecepcion === 'RECIBIDA');
@@ -558,7 +560,7 @@ export class Fase2DirectaService {
     if (!config?.fase1CerradaAt)
       throw new ConflictException('Cierre la Fase 1 para registrar la recepción y evaluación');
     assertFaseModificable(config.fase2CerradaAt, 2);
-    if (['DESIERTO', 'ADJUDICADO', 'CONTRATADO'].includes(expediente.estatusProceso)) {
+    if (['DESIERTO', 'ADJUDICADO', 'CONTRATADO', 'CERRADO'].includes(expediente.estatusProceso)) {
       throw new ConflictException('Este expediente no se puede modificar en la Fase 2');
     }
     return config.modulos as ModulosDirecta;

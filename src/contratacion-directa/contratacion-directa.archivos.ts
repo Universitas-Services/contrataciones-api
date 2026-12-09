@@ -77,7 +77,7 @@ export class ContratacionDirectaArchivos {
       .slice(0, 240);
     if (!nombre) throw new BadRequestException('El nombre del archivo no es válido');
     return this.acceso.transaccion(expedienteId, user, async (db, expediente) => {
-      if (['DESIERTO', 'ADJUDICADO', 'CONTRATADO'].includes(expediente.estatusProceso)) {
+      if (['DESIERTO', 'ADJUDICADO', 'CONTRATADO', 'CERRADO'].includes(expediente.estatusProceso)) {
         throw new ConflictException(
           'Este expediente no admite archivos de preparación o evaluación',
         );

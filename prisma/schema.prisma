@@ -1326,6 +1326,8 @@ enum EstatusProceso {
   CONTRATADO
   ANULADO
   DESIERTO
+  /// Contratación Directa: cerrado a mano cuando el contrato pasa a ejecución.
+  CERRADO
 }
 
 enum EstadoMicromodulo {

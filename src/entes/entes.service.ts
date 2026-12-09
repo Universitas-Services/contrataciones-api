@@ -628,7 +628,7 @@ export class EntesService {
     ]);
 
     // 4. Expedientes en Proceso (Desglose por tipo)
-    const statusEnProceso = { notIn: ['CONTRATADO', 'ANULADO'] } as any;
+    const statusEnProceso = { notIn: ['CONTRATADO', 'CERRADO', 'ANULADO'] } as any;
     const [procesoBienes, procesoObras, procesoServicios] = await Promise.all([
       this.prisma.expedienteContratacion.count({
         where: {
@@ -662,7 +662,7 @@ export class EntesService {
         where: {
           enteId,
           deletedAt: null,
-          estatusProceso: 'CONTRATADO',
+          estatusProceso: { in: ['CONTRATADO', 'CERRADO'] },
           modalidad: { tipoContratacion: 'BIENES' },
         },
       }),
@@ -670,7 +670,7 @@ export class EntesService {
         where: {
           enteId,
           deletedAt: null,
-          estatusProceso: 'CONTRATADO',
+          estatusProceso: { in: ['CONTRATADO', 'CERRADO'] },
           modalidad: { tipoContratacion: 'OBRAS' },
         },
       }),
@@ -678,7 +678,7 @@ export class EntesService {
         where: {
           enteId,
           deletedAt: null,
-          estatusProceso: 'CONTRATADO',
+          estatusProceso: { in: ['CONTRATADO', 'CERRADO'] },
           modalidad: { tipoContratacion: 'SERVICIOS' },
         },
       }),
@@ -725,7 +725,7 @@ export class EntesService {
     ]);
 
     // Expedientes en Proceso (Desglose por tipo)
-    const statusEnProceso = { notIn: ['CONTRATADO', 'ANULADO'] } as any;
+    const statusEnProceso = { notIn: ['CONTRATADO', 'CERRADO', 'ANULADO'] } as any;
     const [procesoBienes, procesoObras, procesoServicios] = await Promise.all([
       this.prisma.expedienteContratacion.count({
         where: {
@@ -759,7 +759,7 @@ export class EntesService {
         where: {
           enteId,
           deletedAt: null,
-          estatusProceso: 'CONTRATADO',
+          estatusProceso: { in: ['CONTRATADO', 'CERRADO'] },
           modalidad: { tipoContratacion: 'BIENES' },
         },
       }),
@@ -767,7 +767,7 @@ export class EntesService {
         where: {
           enteId,
           deletedAt: null,
-          estatusProceso: 'CONTRATADO',
+          estatusProceso: { in: ['CONTRATADO', 'CERRADO'] },
           modalidad: { tipoContratacion: 'OBRAS' },
         },
       }),
@@ -775,7 +775,7 @@ export class EntesService {
         where: {
           enteId,
           deletedAt: null,
-          estatusProceso: 'CONTRATADO',
+          estatusProceso: { in: ['CONTRATADO', 'CERRADO'] },
           modalidad: { tipoContratacion: 'SERVICIOS' },
         },
       }),

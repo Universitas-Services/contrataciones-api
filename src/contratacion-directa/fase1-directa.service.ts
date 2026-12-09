@@ -136,7 +136,9 @@ export class Fase1DirectaService {
     const cerrada = Boolean(config?.fase1CerradaAt);
     const editable =
       !cerrada &&
-      !['ANULADO', 'DESIERTO', 'ADJUDICADO', 'CONTRATADO'].includes(expediente.estatusProceso);
+      !['ANULADO', 'DESIERTO', 'ADJUDICADO', 'CONTRATADO', 'CERRADO'].includes(
+        expediente.estatusProceso,
+      );
     let remision = false;
     if (editable && comision && modulos['actividades-previas']?.estado === 'COMPLETADO') {
       try {
@@ -555,7 +557,7 @@ export class Fase1DirectaService {
       where: { expedienteId: expediente.id },
     });
     assertFaseModificable(config?.fase1CerradaAt, 1);
-    if (['DESIERTO', 'ADJUDICADO', 'CONTRATADO'].includes(expediente.estatusProceso)) {
+    if (['DESIERTO', 'ADJUDICADO', 'CONTRATADO', 'CERRADO'].includes(expediente.estatusProceso)) {
       throw new ConflictException('Este expediente no se puede modificar en la Fase 1');
     }
     return config;
