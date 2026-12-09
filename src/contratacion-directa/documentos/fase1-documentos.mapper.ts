@@ -302,7 +302,8 @@ export function comunes(ctx: ContextoFase1) {
   const montos = montosPresupuesto(ctx.presupuesto);
   return {
     cod_nomenclatura_proceso_cd: txt(e.codigoNomenclatura),
-    desc_objeto_contratacion_cd: txt(e.descripcionObjeto),
+    // Las plantillas ponen el punto después del objeto y de los hechos.
+    desc_objeto_contratacion_cd: sinPunto(txt(e.descripcionObjeto)),
     numeral_causal_procedencia_cd: txt(e.numeralCausal),
     nom_ente_contratante: txt(ente.nombre),
     loc_ciudad_ente: txt(ente.ciudad),
@@ -332,7 +333,7 @@ export function comunes(ctx: ContextoFase1) {
     // Actividades Previas, que alimentan casi todos los documentos
     num_punto_cuenta_cd: txt(ap.numeroPuntoCuenta),
     fec_emision_ptoc_cd: fecha(ap.fechaPuntoCuenta),
-    hechos_causal_cd: largo(ap.hechos),
+    hechos_causal_cd: sinPunto(largo(ap.hechos)),
     descarte_competitivas_cd: largo(ap.imposibilidadCompetitiva),
     num_certificacion_presupuestaria_cd: txt(ap.certificacionPresupuestaria),
     fec_estudio_mercado_cd: fecha(ap.fechaEstudioMercado),
@@ -437,6 +438,14 @@ export function datosOpinionComision(ctx: ContextoFase1) {
 }
 
 /** Acta de Inicio del procedimiento. */
+/** Si el texto del funcionario nombra al responsable ("Lic. María Delgado · Directora"). */
+function mismaPersona(funcionario: unknown, responsable: unknown): boolean {
+  const normal = (v: unknown) =>
+    cadena(v).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const nombre = normal(responsable);
+  return nombre.length > 0 && normal(funcionario).includes(nombre);
+}
+
 export function datosActaInicio(ctx: ContextoFase1) {
   const acta = datosDe(ctx, 'acta-inicio-invitacion');
   const verificacion = fecha(acta.fechaVerificacionRnc);
@@ -448,12 +457,19 @@ export function datosActaInicio(ctx: ContextoFase1) {
       ? formatDateToSpanishLong(acta.fechaActa as string) + (hora ? `, siendo las ${hora}` : '')
       : SIN_DATO,
     funcionario_solicita_oferta_cd: txt(acta.funcionario),
+    // Si quien remite las invitaciones es el mismo responsable, no se instruye a sí mismo.
+    instruye_a_otro_funcionario_cd: !mismaPersona(
+      acta.funcionario,
+      ctx.unidadContratante?.responsable,
+    ),
     proveedores_sugeridos_cd: ctx.invitados.map((i) => ({
       nombre_proveedor_sugerido_cd: txt(i.razonSocial),
       rif_proveedor_sugerido_cd: txt(i.rif),
       fec_verificacion_rnc_cd: verificacion,
-      condiciones_capacidad_proveedor_sugerido_cd: largo(i.capacidadEspecial || i.justificacion),
-      justificacion_seleccion_proveedor_cd: largo(i.justificacion),
+      condiciones_capacidad_proveedor_sugerido_cd: sinPunto(
+        largo(i.capacidadEspecial || i.justificacion),
+      ),
+      justificacion_seleccion_proveedor_cd: sinPunto(largo(i.justificacion)),
     })),
   };
 }

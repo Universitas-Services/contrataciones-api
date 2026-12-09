@@ -107,14 +107,49 @@ describe('Documentos de la Fase 1 de Contratación Directa', () => {
       ctx.modulos['razonabilidad-economica']!.datos.margenDesviacion = 15;
       const cond = texto('cd-condiciones.docx', datosCondiciones(ctx));
       expect(cond).toContain('≤ 15% de desviación');
-      expect(cond).toContain('entre 1% y 15% por encima');
+      expect(cond).toContain('(más de 0% y hasta 15% por encima del Base)');
+      expect(cond).toMatch(/Oferta (>|&gt;) 15% superior al Presupuesto Base/);
       expect(cond).not.toContain('≤ 10%');
     });
 
     it('los textos con formato salen como texto con sus párrafos', () => {
       const ctx = contextoFase1();
       ctx.modulos['actividades-previas']!.datos.hechos = '<p>Primero <b>A</b>.</p><p>Luego B.</p>';
-      expect(datosActaInicio(ctx).hechos_causal_cd).toBe('Primero A.\nLuego B.');
+      // La plantilla pone el punto final.
+      expect(datosActaInicio(ctx).hechos_causal_cd).toBe('Primero A.\nLuego B');
+    });
+
+    it('el acta no repite puntos ni instruye al responsable a sí mismo', () => {
+      const ctx = contextoFase1();
+      ctx.modulos['actividades-previas']!.datos.hechos = 'Falla del equipo.';
+      ctx.invitados[0].capacidadEspecial = 'Taller propio.';
+      ctx.invitados[0].justificacion = 'Único proveedor.';
+      ctx.modulos['acta-inicio-invitacion']!.datos.funcionario =
+        'Lic. Luis Mora · Director de Compras';
+      let acta = texto('cd-acta-inicio.docx', datosActaInicio(ctx));
+      expect(acta).not.toContain('..');
+      expect(acta).toContain('MOTIVACIÓN DEL PROCEDIMIENTO: Falla del equipo. Se ratifica');
+      expect(acta).toContain('en su carácter de Director de Compras,');
+      expect(acta).not.toContain('Jefe de la Unidad Contratante');
+      expect(acta).toContain('Asimismo, esta Unidad Contratante procederá de manera inmediata');
+      ctx.modulos['acta-inicio-invitacion']!.datos.funcionario = 'Pedro Pérez, Analista';
+      acta = texto('cd-acta-inicio.docx', datosActaInicio(ctx));
+      expect(acta).toContain('Asimismo, se instruye a Pedro Pérez, Analista proceder de manera');
+    });
+
+    it('las Condiciones nombran la forma de cada garantía y remiten al Anexo II', () => {
+      const ctx = contextoFase1('obras');
+      const cond = texto('cd-condiciones.docx', datosCondiciones(ctx));
+      expect(cond).not.toContain('mediante bajo');
+      expect(cond).not.toContain('anteriormente referida');
+      expect(cond).not.toContain('Ver Modelo en Anexo III');
+      expect(cond).not.toMatch(/\bde de\b/);
+      expect(cond).toContain('especificaciones contenidas en el Anexo II.');
+      expect(cond).toContain('se entregan como anexo de estas Condiciones');
+      expect(cond).toContain('se completan en la Fase 4, al suscribir el contrato');
+      expect(cond).not.toContain('000000');
+      expect(cond).not.toContain('202_');
+      expect(cond).toMatch(/constitución será mediante fianza(?: o retención)?, bajo/);
     });
 
     it('reconoce los criterios por el id del frontend y no por el nombre de un personalizado', () => {
