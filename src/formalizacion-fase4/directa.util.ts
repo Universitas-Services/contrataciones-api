@@ -118,12 +118,17 @@ export function tokensContratoDirecta(
 const PILDORA_NUM_CONTRATO =
   '<span class="contract-pill" data-token-id="num_contrato_cd">[NÚMERO OFICIAL DEL CONTRATO CD]</span>';
 
+const PILDORA_TIPO_PLAZO =
+  '<span class="contract-pill" data-token-id="tipo_plazo_cd">[TIPO DE DÍAS DEL PLAZO CD]</span>';
+
 /**
- * La cláusula genérica de ejecución dice "este Contrato N° {código del procedimiento}":
- * en el contrato de CD esa referencia es el número del contrato (OBS-66).
+ * Ajustes de las cláusulas genéricas al contrato de CD, también en los modelos ya guardados:
+ * - "este Contrato N° {código del procedimiento}" cita el número del contrato (OBS-66);
+ * - "días (hábiles/continuos)" lleva el tipo de días del plazo adjudicado.
  */
 export function numeroDeContratoEnClausula(html: string): string {
   return corchetesAPildoras(html)
+    .replace(/días\s*\(hábiles\/continuos\)/gi, `días ${PILDORA_TIPO_PLAZO}`)
     .replace(
       /(Contrato\s+N[°º]\s*)<span\b[^>]*data-token-id=["'](?:cod_)?nomenclatura_proceso_(?:au_au|cd)["'][^>]*>[\s\S]*?<\/span>/gi,
       `$1${PILDORA_NUM_CONTRATO}`,

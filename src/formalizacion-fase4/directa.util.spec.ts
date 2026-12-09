@@ -187,6 +187,31 @@ describe('Formalización de Contratación Directa', () => {
     expect(plano).toContain('referencia inequívoca a este Contrato N° CONT-CD-01');
     expect(plano).not.toContain('este Contrato N° CD-2026-001');
   });
+
+  it('la cláusula de plazo lleva el tipo de días del plazo adjudicado', () => {
+    const { CLAUSULAS_GENERICAS_SEED } = jest.requireActual<{
+      CLAUSULAS_GENERICAS_SEED: Array<{ titulo: string; cuerpo: string }>;
+    }>('../../prisma/data/clausulas-genericas.data');
+    const plazo = CLAUSULAS_GENERICAS_SEED.find((c) => c.cuerpo.includes('(hábiles/continuos)'))!;
+    const documento = crearContratoDirectaDocx(
+      contextoDirecta(),
+      {
+        ...tokensContratoDirecta({}, datos),
+        plazo_ejecucion_dias_au_au: '15',
+        tipo_plazo_cd: 'hábiles',
+        evento_inicio_plazo_au_au: 'la suscripción del Acta de Inicio correspondiente',
+      },
+      [{ titulo: plazo.titulo, cuerpoHtml: `<p>${plazo.cuerpo}</p>` }],
+      condicionesDe(null),
+    );
+    const plano = new PizZip(documento)
+      .file('word/document.xml')
+      ?.asText()
+      .replace(/<[^>]+>/g, '');
+    expect(plano).toContain('un plazo de: 15 días hábiles.');
+    expect(plano).toContain('a partir de la suscripción del Acta de Inicio correspondiente');
+    expect(plano).not.toMatch(/hábiles\/continuos|\[EVENTO/);
+  });
 });
 
 describe('Contratación Directa — causal del decaimiento', () => {
