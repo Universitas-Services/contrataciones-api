@@ -1512,6 +1512,9 @@ model ContratacionDirectaFase3 {
   expedienteId String                 @id
   dictamenes   Json                   @default("{}")
   documentos  Json                   @default("[]")
+  /// Lo último que se escribió en cada documento (clave tipo o tipo:evaluacionId), para
+  /// precargar el formulario cuando un cambio de dictamen invalida los documentos (OBS-56).
+  ultimosDatos Json                  @default("{}")
   cerradaAt   DateTime?
   updatedAt   DateTime               @updatedAt
   expediente  ExpedienteContratacion @relation(fields: [expedienteId], references: [id], onDelete: Cascade, map: "tb_contratacion_directa_fase3_exp_fkey")

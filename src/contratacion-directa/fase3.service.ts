@@ -37,6 +37,8 @@ import {
   PREFIJO_DOCUMENTO_FASE3_DIRECTA,
   type DocumentoEmitidoFase3Directa,
   type SeccionDocumentoDirecta,
+  type UltimosDatosDocumento,
+  ultimosDatosDe,
 } from './fase3.documentos';
 
 type Dictamenes = Record<string, DictamenDirectaDto>;
@@ -231,6 +233,8 @@ export class Fase3DirectaService {
         codigoPartida: i.codigoPartida,
       })),
       documentos,
+      /** Lo escrito en documentos ya invalidados, para precargar (OBS-56). */
+      ultimosDatos: objeto(fase3?.ultimosDatos) as Record<string, UltimosDatosDocumento>,
       gates: {
         faseHabilitada,
         puedeCambiarCaracter: disponible && !Object.keys(dictamenes).length,
@@ -329,10 +333,23 @@ export class Fase3DirectaService {
       );
       dictamenes[evaluacionId] = datos;
       await this.invalidar(tx, expedienteId, actual.documentos);
+      // Los documentos se vuelven a emitir, pero lo escrito en ellos se conserva (OBS-56).
+      const ultimosDatos = {
+        ...actual.ultimosDatos,
+        ...ultimosDatosDe(actual.documentos),
+      } as unknown as Prisma.InputJsonObject;
       await tx.contratacionDirectaFase3.upsert({
         where: { expedienteId },
-        create: { expedienteId, dictamenes: dictamenes as unknown as Prisma.InputJsonObject },
-        update: { dictamenes: dictamenes as unknown as Prisma.InputJsonObject, documentos: [] },
+        create: {
+          expedienteId,
+          dictamenes: dictamenes as unknown as Prisma.InputJsonObject,
+          ultimosDatos,
+        },
+        update: {
+          dictamenes: dictamenes as unknown as Prisma.InputJsonObject,
+          documentos: [],
+          ultimosDatos,
+        },
       });
     });
     return this.getEstado(expedienteId, user);
