@@ -356,6 +356,22 @@ export function datosFase3(ctx: ContextoDirecta, documentos: DocumentoFase3Doc[]
     numeral_formalizar_contrato_cd: ordinal(n + 2),
     hay_reservas_cd: hayReservas,
 
+    // Singular o plural según cuántas ofertas se evaluaron y cuántos resultaron adjudicados.
+    texto_propuestas_evaluadas_cd:
+      calificados.length > 1 ? 'las propuestas evaluadas' : 'la propuesta evaluada',
+    texto_ofertas_cd: calificados.length > 1 ? 'las ofertas' : 'la oferta',
+    texto_adjudicatarios_deberan_cd:
+      adjudicados.length > 1 ? 'Los adjudicatarios deberán' : 'El adjudicatario deberá',
+    texto_contratos_respectivos_cd:
+      adjudicados.length > 1 ? 'de los contratos respectivos' : 'del contrato respectivo',
+    texto_al_adjudicatario_cd: adjudicados.length > 1 ? 'a los adjudicatarios' : 'al adjudicatario',
+    texto_empresas_adjudicadas_cd:
+      adjudicados.length > 1 ? 'las empresas adjudicadas' : 'la empresa adjudicada',
+    // La disponibilidad solo se afirma si la Fase 1 registró la certificación.
+    hay_certificacion_presupuestaria_cd: Boolean(
+      cadena(datosDe(ctx, 'actividades-previas').certificacionPresupuestaria).trim(),
+    ),
+
     // Documentos de la fase
     num_informe_verificacion_cd: txt(informe?.numero),
     fec_informe_recomendacion_cd: fecha(informe?.fecha),

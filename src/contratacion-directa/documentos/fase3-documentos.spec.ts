@@ -154,6 +154,31 @@ describe('Documentos de la Fase 3 de Contratación Directa', () => {
     sinFaltantes(t);
   });
 
+  it('la resolución concuerda en número y solo afirma la disponibilidad certificada (OBS-58)', () => {
+    const uno = total();
+    uno.participantes = [uno.participantes[0]];
+    let r = generar(uno, 'resolucion');
+    expect(r).toContain('idoneidad técnica y legal de la propuesta evaluada.');
+    expect(r).toContain('Estructura de Costos de la oferta,');
+    expect(r).toContain('INSTAR al adjudicatario a consignar');
+    expect(r).toContain('El adjudicatario deberá dar fiel cumplimiento');
+    expect(r).toContain('disponibilidad presupuestaria según Certificación N° CDP-045-2026');
+    expect(r).not.toMatch(/\(s\)|\/los|o las propuestas/);
+
+    const p = parcial();
+    r = generar(p, 'resolucion');
+    expect(r).toContain('de las propuestas evaluadas.');
+    expect(r).toContain('INSTAR a los adjudicatarios a consignar');
+
+    delete p.modulos['actividades-previas']!.datos.certificacionPresupuestaria;
+    r = generar(p, 'resolucion');
+    expect(r).not.toContain('disponibilidad');
+
+    const i = generar(total(), 'informe');
+    expect(i).toContain('DE: Dirección de Compras de');
+    expect(i).not.toContain('UNIDAD CONTRATANTE');
+  });
+
   it('el informe deja la opinión en trámite si aún no se emitió', () => {
     const t = generar(total(), 'informe', [documentos[0]]);
     expect(t).toContain(`Opinión Técnica según Acta N° EN TRÁMITE DE EMISIÓN PREVIA`);

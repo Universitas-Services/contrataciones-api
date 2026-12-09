@@ -9,6 +9,7 @@ import {
 import { renderizarPlantillaDirecta } from '../contratacion-directa/documentos/plantilla-directa';
 import { type CondicionesBloques, expandirBloques } from './bloques-contrato';
 import { ordenarClausulas, ordinalClausula } from './documentos-fase4.mapper';
+import { numeroDeContratoEnClausula } from './directa.util';
 import { aTextoPlano, renderizarPildoras } from './pildoras.util';
 import type { ClausulaContrato } from './types/fase4.types';
 
@@ -35,7 +36,11 @@ export function crearContratoDirectaDocx(
   const resueltas = ordenarClausulas(clausulas).map((c) => ({
     titulo: c.titulo ?? '',
     cuerpo: aTextoPlano(
-      renderizarPildoras(expandirBloques(c.cuerpoHtml ?? '', bloques), tokens, 'VALOR'),
+      renderizarPildoras(
+        expandirBloques(numeroDeContratoEnClausula(c.cuerpoHtml ?? ''), bloques),
+        tokens,
+        'VALOR',
+      ),
     ).trim(),
   }));
   return renderizarPlantillaDirecta(

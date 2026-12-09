@@ -308,6 +308,34 @@ describe('Documentos de la Fase 4 de Contratación Directa', () => {
     expect(con).toContain('de fecha 30/11/2026');
   });
 
+  it('el oficio 4.4 concuerda el número de medidas y cita el Acto Motivado (OBS-64)', () => {
+    const c = ciclo({ aplicaEjecucionGarantiaMantenimiento: true });
+    const una = generar('NOTIFICACION_DECAIMIENTO', c, expediente(false));
+    expect(una).toContain('la ejecución de la siguiente medida y consecuencia legal:');
+    const dos = generar('NOTIFICACION_DECAIMIENTO', c);
+    expect(dos).toContain('la ejecución de las siguientes medidas y consecuencias legales:');
+    expect(dos).toContain('ha dictado el Acto Motivado de Resolución de Decaimiento N°');
+    expect(dos).not.toContain('Resolución Motivada');
+    expect(dos).not.toContain('202_');
+  });
+
+  it('la notificación al subsiguiente solo pide la laboral si se exige (OBS-65)', () => {
+    const sinLaboral = expediente();
+    const ag = sinLaboral.modulos['aspectos-generales']!.datos;
+    ag.requiereGarantiaLaboral = false;
+    sinLaboral.fasePreparatoria = {
+      ...sinLaboral.fasePreparatoria,
+      requiereGarantiaLaboral: false,
+    };
+    const t = generar('NOTIFICACION_ADJUDICACION_SUBSIGUIENTE', ciclo(), sinLaboral);
+    expect(t).toContain('Garantías Contractuales (Fiel Cumplimiento) ante');
+    expect(t).toContain('(Art. 168.5 LCP)');
+    expect(t).not.toContain('202_');
+    expect(t).toContain('a las ______:______');
+    const con = generar('NOTIFICACION_ADJUDICACION_SUBSIGUIENTE', ciclo());
+    expect(con).toContain('Garantías Contractuales (Fiel Cumplimiento y Laboral) ante');
+  });
+
   it('en parcial los renglones afectados son los del infractor en números', () => {
     const c = ciclo({ caracterSnapshot: 'PARCIAL', decision: 'DESIERTO' });
     const t = generar('NOTIFICACION_FIN_PROCEDIMIENTO', c);

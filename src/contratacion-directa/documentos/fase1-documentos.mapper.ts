@@ -114,14 +114,21 @@ export const largo = (valor: unknown) => txt(aTextoPlano(cadena(valor)));
 /** La plantilla pone el punto final: se quita el del dato para no repetirlo. */
 export const sinPunto = (valor: string) => valor.replace(/[\s.]+$/, '');
 
+/** "13456789" → "13.456.789"; lo que ya trae puntos u otro formato queda igual. */
+const conMiles = (numero: string) =>
+  /^\d{4,}$/.test(numero) ? numero.replace(/\B(?=(\d{3})+(?!\d))/g, '.') : numero;
+
 /**
- * Cédula con su prefijo una sola vez: la base la guarda como "V-13.456.789" y las
- * plantillas ya no anteponen la "V-". Si llega sin letra, se asume venezolana.
+ * Cédula con su prefijo una sola vez y con separador de miles: la base la guarda como
+ * "V-13.456.789", pero el representante del contrato se escribe a mano ("V-1234567").
+ * Si llega sin letra, se asume venezolana.
  */
 export function cedula(valor: unknown): string {
   const limpio = cadena(valor).trim();
   if (!limpio) return SIN_DATO;
-  return /^[VEJPG]\s*-/i.test(limpio) ? limpio : `V-${limpio.replace(/^[VE]\s*/i, '')}`;
+  const conLetra = /^([VEJPG])\s*-\s*(.+)$/i.exec(limpio);
+  if (conLetra) return `${conLetra[1]}-${conMiles(conLetra[2].trim())}`;
+  return `V-${conMiles(limpio.replace(/^[VE]\s*/i, ''))}`;
 }
 
 /**

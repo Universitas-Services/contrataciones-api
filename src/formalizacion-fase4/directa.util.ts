@@ -3,8 +3,9 @@ import {
   avisoAdjudicacionDirecta,
   documentosFase3Directa,
 } from '../contratacion-directa/fase3.documentos';
+import { cedula } from '../contratacion-directa/documentos/fase1-documentos.mapper';
 import type { DatosContratoDirectaDto } from './dto/contrato.dto';
-import { extraerTokenIds } from './pildoras.util';
+import { corchetesAPildoras, extraerTokenIds } from './pildoras.util';
 import { rangoPrelacion } from './prelacion-fase4.util';
 import { fechaLarga } from './tokens-contrato.resolver';
 import { formatDateToSpanishLong, formatToDDMMYYYY } from '../common/utils/date-formatter.util';
@@ -101,14 +102,36 @@ export function tokensContratoDirecta(
     fec_consulta_rnc_firma_cd: rnc ? fechaLarga(rnc) : null,
     representante_contratista_au_au:
       datos.nombreRepresentante ?? tokens.representante_contratista_au_au ?? null,
-    cedula_representante_au_au:
-      datos.cedulaRepresentante ?? tokens.cedula_representante_au_au ?? null,
+    cedula_representante_au_au: datos.cedulaRepresentante
+      ? cedula(datos.cedulaRepresentante)
+      : (tokens.cedula_representante_au_au ?? null),
     registro_mercantil_au_au: datos.registroMercantil ?? tokens.registro_mercantil_au_au ?? null,
     nombre_rep_legal_adjudicado_cd: datos.nombreRepresentante ?? null,
-    cedula_rep_legal_adjudicado_cd: datos.cedulaRepresentante ?? null,
+    cedula_rep_legal_adjudicado_cd: datos.cedulaRepresentante
+      ? cedula(datos.cedulaRepresentante)
+      : null,
     cargo_rep_legal_adjudicado_cd: datos.cargoRepresentante ?? null,
     datos_registro_mercantil_adjudicado_cd: datos.registroMercantil ?? null,
   };
+}
+
+const PILDORA_NUM_CONTRATO =
+  '<span class="contract-pill" data-token-id="num_contrato_cd">[NÚMERO OFICIAL DEL CONTRATO CD]</span>';
+
+/**
+ * La cláusula genérica de ejecución dice "este Contrato N° {código del procedimiento}":
+ * en el contrato de CD esa referencia es el número del contrato (OBS-66).
+ */
+export function numeroDeContratoEnClausula(html: string): string {
+  return corchetesAPildoras(html)
+    .replace(
+      /(Contrato\s+N[°º]\s*)<span\b[^>]*data-token-id=["'](?:cod_)?nomenclatura_proceso_(?:au_au|cd)["'][^>]*>[\s\S]*?<\/span>/gi,
+      `$1${PILDORA_NUM_CONTRATO}`,
+    )
+    .replace(
+      /(Contrato\s+N[°º]\s*)\{cod_nomenclatura_proceso_(?:au_au|cd)\}/gi,
+      `$1${PILDORA_NUM_CONTRATO}`,
+    );
 }
 
 export function variablesContratoDirecta(

@@ -163,6 +163,30 @@ describe('Formalización de Contratación Directa', () => {
     expect(xml).toContain('Registro 33 &amp; 34');
     expect(xml).not.toContain('[EVENTO]');
   });
+
+  it('la cláusula de ejecución cita el número del contrato y la cédula lleva miles', () => {
+    const { CLAUSULAS_GENERICAS_SEED } = jest.requireActual<{
+      CLAUSULAS_GENERICAS_SEED: Array<{ titulo: string; cuerpo: string }>;
+    }>('../../prisma/data/clausulas-genericas.data');
+    const ejecucion = CLAUSULAS_GENERICAS_SEED.find((c) => c.titulo === 'EJECUCIÓN DEL CONTRATO')!;
+    const tokens = {
+      ...tokensContratoDirecta({}, datos),
+      nomenclatura_proceso_au_au: 'CD-2026-001',
+    };
+    expect(tokens.cedula_rep_legal_adjudicado_cd).toBe('V-1.234.567');
+    const documento = crearContratoDirectaDocx(
+      contextoDirecta(),
+      tokens,
+      [{ titulo: ejecucion.titulo, cuerpoHtml: `<p>${ejecucion.cuerpo}</p>` }],
+      condicionesDe(null),
+    );
+    const plano = new PizZip(documento)
+      .file('word/document.xml')
+      ?.asText()
+      .replace(/<[^>]+>/g, '');
+    expect(plano).toContain('referencia inequívoca a este Contrato N° CONT-CD-01');
+    expect(plano).not.toContain('este Contrato N° CD-2026-001');
+  });
 });
 
 describe('Contratación Directa — causal del decaimiento', () => {
