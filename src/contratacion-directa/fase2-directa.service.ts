@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, type ContratacionDirectaInvitado } from '@prisma/client';
+import { exigirNoPosteriorAHoy } from '../common/utils/fecha-no-futura.util';
 import { PrismaService } from '../database/prisma.service';
 import type { UsuarioActual } from '../common/types/usuario-actual.type';
 import { ContratacionDirectaAcceso, type ExpedienteDirecta } from './contratacion-directa.acceso';
@@ -583,6 +584,7 @@ export class Fase2DirectaService {
     datos: DatosDirecta,
   ) {
     const dia = fecha(datos, 'fecha');
+    exigirNoPosteriorAHoy(dia, 'La fecha de recepción de la oferta');
     const horaRecepcion = hora(datos, 'hora');
     const logistica = config['acta-inicio-invitacion']?.datos ?? {};
     if (
@@ -694,15 +696,31 @@ export class Fase2DirectaService {
     return { ofertaId: null, evaluacionId: null };
   }
 
+  /**
+   * La prelación se asigna al terminar de evaluar todas las ofertas (OBS-16): mientras
+   * quede alguna pendiente, nadie tiene posición. Quien no califica la pierde.
+   */
   private async recalcularPrelacion(db: Prisma.TransactionClient, expedienteId: string) {
-    const calificados = await db.contratacionDirectaInvitado.findMany({
-      where: {
-        expedienteId,
-        estadoRecepcion: 'RECIBIDA',
-        resultado: 'CALIFICADO',
-        deletedAt: null,
-      },
+    const invitados = await db.contratacionDirectaInvitado.findMany({
+      where: { expedienteId, deletedAt: null },
     });
+    const calificados = expedientesProcesados(invitados)
+      ? invitados.filter((i) => i.estadoRecepcion === 'RECIBIDA' && i.resultado === 'CALIFICADO')
+      : [];
+    const sinPrelacion = invitados.filter((i) => !calificados.includes(i));
+    if (sinPrelacion.length) {
+      await db.contratacionDirectaInvitado.updateMany({
+        where: { id: { in: sinPrelacion.map((i) => i.id) } },
+        data: { prelacion: null },
+      });
+      const evaluaciones = sinPrelacion.flatMap((i) => (i.evaluacionId ? [i.evaluacionId] : []));
+      if (evaluaciones.length) {
+        await db.evaluacionResultados.updateMany({
+          where: { id: { in: evaluaciones } },
+          data: { posicionPrelacion: null },
+        });
+      }
+    }
     calificados.sort(
       (a, b) => montoOferta(a).comparedTo(montoOferta(b)) || a.id.localeCompare(b.id),
     );

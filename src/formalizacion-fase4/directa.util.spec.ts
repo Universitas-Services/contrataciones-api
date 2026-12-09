@@ -39,8 +39,42 @@ describe('Formalización de Contratación Directa', () => {
     ).toThrow('RNC');
     expect(() =>
       exigirContratoDirectaCompleto({ ...datos, fechaFirma: '2026-11-12' }, notificacion, []),
-    ).toThrow('posterior o igual');
+    ).toThrow('no puede ser anterior a la notificación (16/11/2026)');
     expect(() => exigirContratoDirectaCompleto(datos, notificacion, [])).not.toThrow();
+    // MAN-37: suscripción hasta el límite de firma; consulta SNC entre notificación y firma.
+    const limite = fechaDirecta('2026-11-26');
+    expect(() =>
+      exigirContratoDirectaCompleto(
+        { ...datos, fechaFirma: '2026-11-27' },
+        notificacion,
+        [],
+        limite,
+      ),
+    ).toThrow('posterior al límite de firma (26/11/2026)');
+    expect(() =>
+      exigirContratoDirectaCompleto(
+        { ...datos, fechaFirma: '2026-11-26' },
+        notificacion,
+        [],
+        limite,
+      ),
+    ).not.toThrow();
+    expect(() =>
+      exigirContratoDirectaCompleto(
+        { ...datos, fechaConsultaRnc: '2026-11-15' },
+        notificacion,
+        [],
+        limite,
+      ),
+    ).toThrow('entre la notificación de la adjudicación y la suscripción');
+    expect(() =>
+      exigirContratoDirectaCompleto(
+        { ...datos, fechaConsultaRnc: '2026-11-21' },
+        notificacion,
+        [],
+        limite,
+      ),
+    ).toThrow('entre la notificación');
     expect(fechaDirecta('2026-02-30')).toBeNull();
   });
 
@@ -128,6 +162,30 @@ describe('Formalización de Contratación Directa', () => {
     expect(xml).toContain('Desde la firma');
     expect(xml).toContain('Registro 33 &amp; 34');
     expect(xml).not.toContain('[EVENTO]');
+  });
+
+  it('la cláusula de ejecución cita el número del contrato y la cédula lleva miles', () => {
+    const { CLAUSULAS_GENERICAS_SEED } = jest.requireActual<{
+      CLAUSULAS_GENERICAS_SEED: Array<{ titulo: string; cuerpo: string }>;
+    }>('../../prisma/data/clausulas-genericas.data');
+    const ejecucion = CLAUSULAS_GENERICAS_SEED.find((c) => c.titulo === 'EJECUCIÓN DEL CONTRATO')!;
+    const tokens: Record<string, string | null> = {
+      ...tokensContratoDirecta({}, datos),
+      nomenclatura_proceso_au_au: 'CD-2026-001',
+    };
+    expect(tokens.cedula_rep_legal_adjudicado_cd).toBe('V-1.234.567');
+    const documento = crearContratoDirectaDocx(
+      contextoDirecta(),
+      tokens,
+      [{ titulo: ejecucion.titulo, cuerpoHtml: `<p>${ejecucion.cuerpo}</p>` }],
+      condicionesDe(null),
+    );
+    const plano = new PizZip(documento)
+      .file('word/document.xml')
+      ?.asText()
+      .replace(/<[^>]+>/g, '');
+    expect(plano).toContain('referencia inequívoca a este Contrato N° CONT-CD-01');
+    expect(plano).not.toContain('este Contrato N° CD-2026-001');
   });
 });
 

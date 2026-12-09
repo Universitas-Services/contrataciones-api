@@ -25,6 +25,7 @@ import {
   fecha,
   largo,
   si,
+  sinPunto,
   txt,
 } from './fase1-documentos.mapper';
 import { firmanteCd, motivoDescalificacion } from './fase2-documentos.mapper';
@@ -65,6 +66,7 @@ const RNC_ESTATUS = {
 const RNC_SIN_VENCIMIENTO =
   'No aplica: inscripción en trámite con declaración jurada (Art. 48 LCP)';
 const OPINION_EN_TRAMITE = 'EN TRÁMITE DE EMISIÓN PREVIA A LA ADJUDICACIÓN';
+const NO_VERIFICADO = 'No aplica (descalificada en la evaluación)';
 
 interface Oferente {
   invitado: ContratacionDirectaInvitado;
@@ -144,26 +146,33 @@ function datosOferente(ctx: ContextoDirecta, o: Oferente) {
   const utilidad = decimal(economica.utilidadNeta);
   const exigeMantenimiento = (garantias(ctx).mantenimiento ?? 0) > 0;
   const d = o.dictamen;
-  const sinAdjudicar = d && !d.adjudicado ? `No adjudicado: ${largo(d.causaNoAdjudicacion)}` : '';
+  const sinAdjudicar =
+    d && !d.adjudicado ? `No adjudicado: ${sinPunto(largo(d.causaNoAdjudicacion))}` : '';
   const noAplica = o.calificado
     ? 'Verificado en la calificación técnica de la Fase 2'
     : 'No aplica (descalificado en la evaluación)';
   return {
     nombre_proveedor_oferente_cd: txt(o.invitado.razonSocial),
     rif_proveedor_oferente_cd: txt(o.invitado.rif),
-    habilitado_tramite_rnc: rnc ? RNC_TEXTO[rnc] : SIN_DATO,
-    estatus_rnc_cd: rnc ? RNC_ESTATUS[rnc] : SIN_DATO,
+    // A una descalificada puede faltarle el RNC: el documento final no deja el dato en blanco.
+    habilitado_tramite_rnc: rnc ? RNC_TEXTO[rnc] : o.calificado ? SIN_DATO : NO_VERIFICADO,
+    estatus_rnc_cd: rnc ? RNC_ESTATUS[rnc] : o.calificado ? SIN_DATO : NO_VERIFICADO,
     fec_vencimiento_rnc_cd:
-      rnc === 'EN_TRAMITE' ? RNC_SIN_VENCIMIENTO : fecha(legal.fechaVigenciaRnc),
+      rnc === 'EN_TRAMITE'
+        ? RNC_SIN_VENCIMIENTO
+        : legal.fechaVigenciaRnc || o.calificado
+          ? fecha(legal.fechaVigenciaRnc)
+          : NO_VERIFICADO,
     fec_verificacion_rnc_cd: fecha(acta.fechaVerificacionRnc ?? objeto(o.invitado.recepcion).fecha),
     estatus_evaluacion: o.calificado
       ? 'CALIFICADO'
       : motivoDescalificacion(ctx, o.invitado).estatus_evaluacion_legible_cd,
     monto_oferta_bs_cd: o.monto == null ? SIN_DATO : bs(o.monto),
+    // La plantilla pone el punto después de estos textos.
     certifica_especificaciones_cd: d?.adjudicado
-      ? largo(d.cumplimientoTecnico)
+      ? sinPunto(largo(d.cumplimientoTecnico))
       : sinAdjudicar || noAplica,
-    capacidad_operativa_real_cd: d?.adjudicado ? largo(d.capacidadOperativa) : noAplica,
+    capacidad_operativa_real_cd: d?.adjudicado ? sinPunto(largo(d.capacidadOperativa)) : noAplica,
     valida_garantia_mantenimiento_cd: !exigeMantenimiento
       ? 'NO EXIGIDA'
       : d?.adjudicado
@@ -321,6 +330,11 @@ export function datosFase3(ctx: ContextoDirecta, documentos: DocumentoFase3Doc[]
       ...datosOferente(ctx, o),
       separador_cd: i < oferentes.length - 1 ? '; ' : '',
     })),
+    // Recaudos, oferta técnica y económica y CRS (secciones IV y V): solo los calificados.
+    oferentes_calificados_cd: calificados.map((o, i) => ({
+      ...datosOferente(ctx, o),
+      separador_cd: i < calificados.length - 1 ? '; ' : '',
+    })),
 
     // Adjudicación
     caracter_adjudicacion_total_cd: total && totalScope ? [totalScope] : false,
@@ -341,6 +355,22 @@ export function datosFase3(ctx: ContextoDirecta, documentos: DocumentoFase3Doc[]
     numeral_garantias_cd: ordinal(n + 1),
     numeral_formalizar_contrato_cd: ordinal(n + 2),
     hay_reservas_cd: hayReservas,
+
+    // Singular o plural según cuántas ofertas se evaluaron y cuántos resultaron adjudicados.
+    texto_propuestas_evaluadas_cd:
+      calificados.length > 1 ? 'las propuestas evaluadas' : 'la propuesta evaluada',
+    texto_ofertas_cd: calificados.length > 1 ? 'las ofertas' : 'la oferta',
+    texto_adjudicatarios_deberan_cd:
+      adjudicados.length > 1 ? 'Los adjudicatarios deberán' : 'El adjudicatario deberá',
+    texto_contratos_respectivos_cd:
+      adjudicados.length > 1 ? 'de los contratos respectivos' : 'del contrato respectivo',
+    texto_al_adjudicatario_cd: adjudicados.length > 1 ? 'a los adjudicatarios' : 'al adjudicatario',
+    texto_empresas_adjudicadas_cd:
+      adjudicados.length > 1 ? 'las empresas adjudicadas' : 'la empresa adjudicada',
+    // La disponibilidad solo se afirma si la Fase 1 registró la certificación.
+    hay_certificacion_presupuestaria_cd: Boolean(
+      cadena(datosDe(ctx, 'actividades-previas').certificacionPresupuestaria).trim(),
+    ),
 
     // Documentos de la fase
     num_informe_verificacion_cd: txt(informe?.numero),

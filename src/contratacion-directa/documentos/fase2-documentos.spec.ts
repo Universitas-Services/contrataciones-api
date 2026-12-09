@@ -147,7 +147,7 @@ describe('Documentos del desierto de la Fase 2 de Contratación Directa', () => 
     expect(oficio).toContain('Representante 1');
     expect(oficio).toContain('resultó DESCALIFICADO EN FASE LEGAL');
     expect(oficio).toContain('razones: RIF vencido.');
-    expect(oficio).toContain('Resolución Motivada N° RES-1 de fecha 26/11/2026');
+    expect(oficio).toContain('Acto Motivado N° RES-1 de fecha 26/11/2026');
 
     const sinMotivo = texto(
       'cd-f2-notificacion-desierto.docx',

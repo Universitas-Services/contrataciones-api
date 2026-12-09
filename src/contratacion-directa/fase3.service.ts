@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { UsuarioActual } from '../common/types/usuario-actual.type';
+import { exigirNoPosteriorAHoy } from '../common/utils/fecha-no-futura.util';
 import { PrismaService } from '../database/prisma.service';
 import { compararPrelacion } from '../formalizacion-fase4/prelacion-fase4.util';
 import { ContratacionDirectaAcceso } from './contratacion-directa.acceso';
@@ -696,6 +697,7 @@ export class Fase3DirectaService {
     if (!archivo?.buffer?.length) throw new BadRequestException('Adjunte el acuse firmado.');
     if (!fechaValida(fecha))
       throw new BadRequestException('Indique la fecha efectiva de la notificación.');
+    exigirNoPosteriorAHoy(fecha, 'La fecha del acuse');
     const { mimeType, extension } = formatoAcuse(archivo);
     await this.acceso.transaccion(expedienteId, user, async (tx, expediente) => {
       const actual = await this.estado(tx, expediente);

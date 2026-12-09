@@ -13,6 +13,7 @@ import {
   firmante,
   largo,
   montosPresupuesto,
+  sinPunto,
   txt,
 } from './fase1-documentos.mapper';
 import { SIN_DATO } from './plantilla-directa';
@@ -45,8 +46,6 @@ export interface DesiertoFase2Guardado {
   notificacion: { numero: string; fecha: string };
 }
 
-/** La plantilla pone el punto final: se quita el del dato para no repetirlo. */
-const sinPunto = (valor: string) => valor.replace(/[\s.]+$/, '');
 const porcentaje = (valor: unknown) => bs(Number(valor));
 
 function montoOferta(invitado: ContratacionDirectaInvitado): number | null {

@@ -15,3 +15,15 @@ export function valorUnitarioUcau(modalidad: MontosModalidad | null | undefined)
   const valor = montoUcau > 0 ? Number(modalidad?.montoEstimadoBs ?? 0) / montoUcau : 0;
   return Number.isFinite(valor) ? valor : 0;
 }
+
+/**
+ * Un monto en Bs. expresado en UCAU, redondeado a 2 decimales. Es la única conversión que
+ * usan los documentos: así el mismo monto da siempre el mismo UCAU (OBS-43).
+ */
+export function montoEnUcau(
+  montoBs: number,
+  valorUnitario: number | null | undefined,
+): number | null {
+  if (!valorUnitario || valorUnitario <= 0 || !Number.isFinite(montoBs)) return null;
+  return Math.round((montoBs / valorUnitario) * 100) / 100;
+}

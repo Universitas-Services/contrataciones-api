@@ -307,7 +307,8 @@ describe('Cronograma de Acto Único', () => {
   it.each([
     ['BIENES', '2026-03-10', '2026-03-11', '2026-03-18', '2026-03-20', '2026-03-24'],
     ['SERVICIOS', '2026-03-12', '2026-03-13', '2026-03-24', '2026-03-27', '2026-03-31'],
-    ['OBRAS', '2026-03-16', '2026-03-17', '2026-03-31', '2026-04-06', '2026-04-08'],
+    // Jueves y Viernes Santo (2 y 3 de abril de 2026) son feriados nacionales.
+    ['OBRAS', '2026-03-16', '2026-03-17', '2026-03-31', '2026-04-08', '2026-04-10'],
   ] as const)('%s: fechas según las reglas de QA', (tipo, fin, acto, ev, adj, notif) => {
     const c = calcular(tipo);
     expect(dia(c.fechaInicioDisponibilidadPliego)).toBe('2026-03-03');

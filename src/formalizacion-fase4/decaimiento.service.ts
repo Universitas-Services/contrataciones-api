@@ -4,6 +4,7 @@ import {
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
+import { exigirNoPosteriorAHoy } from '../common/utils/fecha-no-futura.util';
 import { PrismaService } from '../database/prisma.service';
 import type { UsuarioActual } from '../common/types/usuario-actual.type';
 import { FormalizacionFase4Service } from './formalizacion-fase4.service';
@@ -238,6 +239,7 @@ export class DecaimientoService {
       ? garantias(await contextoDocumentosDirecta(this.prisma, expedienteId))
       : null;
     const fechaCertificacion = this.fecha(dto.fechaCertificacionIncumplimiento);
+    exigirNoPosteriorAHoy(fechaCertificacion, 'La fecha de la certificación de incumplimiento');
     if (fechaCertificacion < fechaNotificacion) {
       throw new BadRequestException(
         'La fecha de certificación no puede ser anterior a la de notificación de la adjudicación.',
@@ -251,6 +253,15 @@ export class DecaimientoService {
     const subsiguienteId = await this.resolverSubsiguiente(expedienteId, ciclo, dto, user);
 
     if (ciclo.decision === 'SUBSIGUIENTE') {
+      const estadoDirecta = expediente.esDirecta
+        ? await this.fase4.getEstado(expedienteId, user)
+        : null;
+      const proximo = estadoDirecta?.oferentes.find((o) => o.evaluacionId === subsiguienteId);
+      // En CD total el subsiguiente asume todo por lo que ofertó: si no se indica otro
+      // monto, se toma su oferta (OBS-63).
+      if (expediente.esDirecta && !esParcial && dto.montoReadjudicadoBs == null) {
+        dto.montoReadjudicadoBs = proximo?.montoOfertaBs ?? undefined;
+      }
       const faltantes: string[] = [];
       if (esParcial) {
         if (!dto.alcanceReadjudicacionParcial?.trim())
@@ -270,8 +281,6 @@ export class DecaimientoService {
         throw new BadRequestException(`Faltan datos de la readjudicación: ${faltantes.join(', ')}`);
       }
       if (expediente.esDirecta) {
-        const estado = await this.fase4.getEstado(expedienteId, user);
-        const proximo = estado.oferentes.find((o) => o.evaluacionId === subsiguienteId);
         const montoAsignado = esParcial
           ? dto.montoReadjudicadoParcialBs!
           : dto.montoReadjudicadoBs!;
@@ -616,6 +625,7 @@ export class DecaimientoService {
     if (!fechaEfectiva || !archivo?.buffer?.length) {
       throw new BadRequestException('Indique la fecha efectiva y adjunte el acuse firmado.');
     }
+    exigirNoPosteriorAHoy(fechaEfectiva, 'La fecha del acuse');
     const { mimeType, extension } = formatoAcuse(archivo);
     await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id_expediente_au_au" FROM "tb_expediente_contratacion"

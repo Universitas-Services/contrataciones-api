@@ -3,6 +3,7 @@ import {
   formatDateToSpanishLong,
   formatToDDMMYYYY,
 } from '../../common/utils/date-formatter.util';
+import { montoEnUcau } from '../../common/utils/valor-ucau.util';
 import { cifraEnLetras } from '../../common/utils/numero-a-letras.util';
 import { condicionesDe, expandirBloques } from '../../formalizacion-fase4/bloques-contrato';
 import {
@@ -111,15 +112,24 @@ export const cadena = (valor: unknown): string =>
   typeof valor === 'string' ? valor : typeof valor === 'number' ? String(valor) : '';
 /** Texto largo del formulario: si llega con formato (HTML), sale como texto con sus párrafos. */
 export const largo = (valor: unknown) => txt(aTextoPlano(cadena(valor)));
+/** La plantilla pone el punto final: se quita el del dato para no repetirlo. */
+export const sinPunto = (valor: string) => valor.replace(/[\s.]+$/, '');
+
+/** "13456789" → "13.456.789"; lo que ya trae puntos u otro formato queda igual. */
+const conMiles = (numero: string) =>
+  /^\d{4,}$/.test(numero) ? numero.replace(/\B(?=(\d{3})+(?!\d))/g, '.') : numero;
 
 /**
- * Cédula con su prefijo una sola vez: la base la guarda como "V-13.456.789" y las
- * plantillas ya no anteponen la "V-". Si llega sin letra, se asume venezolana.
+ * Cédula con su prefijo una sola vez y con separador de miles: la base la guarda como
+ * "V-13.456.789", pero el representante del contrato se escribe a mano ("V-1234567").
+ * Si llega sin letra, se asume venezolana.
  */
 export function cedula(valor: unknown): string {
   const limpio = cadena(valor).trim();
   if (!limpio) return SIN_DATO;
-  return /^[VEJPG]\s*-/i.test(limpio) ? limpio : `V-${limpio.replace(/^[VE]\s*/i, '')}`;
+  const conLetra = /^([VEJPG])\s*-\s*(.+)$/i.exec(limpio);
+  if (conLetra) return `${conLetra[1]}-${conMiles(conLetra[2].trim())}`;
+  return `V-${conMiles(limpio.replace(/^[VE]\s*/i, ''))}`;
 }
 
 /**
@@ -298,9 +308,11 @@ export function comunes(ctx: ContextoFase1) {
   const { expediente: e, ente, unidadUsuaria: uu, unidadContratante: uc } = ctx;
   const ap = datosDe(ctx, 'actividades-previas');
   const montos = montosPresupuesto(ctx.presupuesto);
+  const ucauPresupuesto = montoEnUcau(montos.total, e.valorUcau);
   return {
     cod_nomenclatura_proceso_cd: txt(e.codigoNomenclatura),
-    desc_objeto_contratacion_cd: txt(e.descripcionObjeto),
+    // Las plantillas ponen el punto después del objeto y de los hechos.
+    desc_objeto_contratacion_cd: sinPunto(txt(e.descripcionObjeto)),
     numeral_causal_procedencia_cd: txt(e.numeralCausal),
     nom_ente_contratante: txt(ente.nombre),
     loc_ciudad_ente: txt(ente.ciudad),
@@ -318,9 +330,7 @@ export function comunes(ctx: ContextoFase1) {
     valor_ucau_base: bs(e.valorUcauBase),
     valor_ucau: e.valorUcau ? bs(e.valorUcau) : SIN_DATO,
     // El presupuesto (con IVA) expresado en UCAU; el monto de la Fase 0 sigue en valor_ucau_base.
-    ucau_presupuesto_cd: e.valorUcau
-      ? bs(Math.round((montos.total / e.valorUcau) * 100) / 100)
-      : SIN_DATO,
+    ucau_presupuesto_cd: ucauPresupuesto == null ? SIN_DATO : bs(ucauPresupuesto),
     monto_estimado_bs: bs(e.montoEstimadoBs),
     sub_total_cd: bs(montos.subtotal),
     iva_sub_total_cd: bs(montos.iva),
@@ -330,7 +340,7 @@ export function comunes(ctx: ContextoFase1) {
     // Actividades Previas, que alimentan casi todos los documentos
     num_punto_cuenta_cd: txt(ap.numeroPuntoCuenta),
     fec_emision_ptoc_cd: fecha(ap.fechaPuntoCuenta),
-    hechos_causal_cd: largo(ap.hechos),
+    hechos_causal_cd: sinPunto(largo(ap.hechos)),
     descarte_competitivas_cd: largo(ap.imposibilidadCompetitiva),
     num_certificacion_presupuestaria_cd: txt(ap.certificacionPresupuestaria),
     fec_estudio_mercado_cd: fecha(ap.fechaEstudioMercado),
@@ -435,6 +445,14 @@ export function datosOpinionComision(ctx: ContextoFase1) {
 }
 
 /** Acta de Inicio del procedimiento. */
+/** Si el texto del funcionario nombra al responsable ("Lic. María Delgado · Directora"). */
+function mismaPersona(funcionario: unknown, responsable: unknown): boolean {
+  const normal = (v: unknown) =>
+    cadena(v).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const nombre = normal(responsable);
+  return nombre.length > 0 && normal(funcionario).includes(nombre);
+}
+
 export function datosActaInicio(ctx: ContextoFase1) {
   const acta = datosDe(ctx, 'acta-inicio-invitacion');
   const verificacion = fecha(acta.fechaVerificacionRnc);
@@ -446,12 +464,19 @@ export function datosActaInicio(ctx: ContextoFase1) {
       ? formatDateToSpanishLong(acta.fechaActa as string) + (hora ? `, siendo las ${hora}` : '')
       : SIN_DATO,
     funcionario_solicita_oferta_cd: txt(acta.funcionario),
+    // Si quien remite las invitaciones es el mismo responsable, no se instruye a sí mismo.
+    instruye_a_otro_funcionario_cd: !mismaPersona(
+      acta.funcionario,
+      ctx.unidadContratante?.responsable,
+    ),
     proveedores_sugeridos_cd: ctx.invitados.map((i) => ({
       nombre_proveedor_sugerido_cd: txt(i.razonSocial),
       rif_proveedor_sugerido_cd: txt(i.rif),
       fec_verificacion_rnc_cd: verificacion,
-      condiciones_capacidad_proveedor_sugerido_cd: largo(i.capacidadEspecial || i.justificacion),
-      justificacion_seleccion_proveedor_cd: largo(i.justificacion),
+      condiciones_capacidad_proveedor_sugerido_cd: sinPunto(
+        largo(i.capacidadEspecial || i.justificacion),
+      ),
+      justificacion_seleccion_proveedor_cd: sinPunto(largo(i.justificacion)),
     })),
   };
 }

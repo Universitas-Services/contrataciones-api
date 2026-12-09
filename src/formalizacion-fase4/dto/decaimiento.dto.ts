@@ -105,7 +105,9 @@ export class CertificadoIncumplimientoDto {
   @Min(0)
   montoReadjudicadoParcialBs?: number;
 
-  @ApiPropertyOptional({ description: 'TOTAL: monto que asume el subsiguiente' })
+  @ApiPropertyOptional({
+    description: 'TOTAL: monto que asume el subsiguiente. En CD, si falta, se toma su oferta.',
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
