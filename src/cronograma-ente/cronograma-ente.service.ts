@@ -9,6 +9,7 @@ import {
   DOCUMENTOS_DEL_CRONOGRAMA,
   marcarDesactualizados,
 } from '../common/utils/documentos-dependientes.util';
+import { esFeriadoNacional } from '../common/utils/feriados-nacionales.util';
 import { FeriadoNuevo, hoyEnCaracas, ocurrenciasDelFeriado } from './feriados.util';
 
 const CAMPOS_CRONOGRAMA = [
@@ -384,7 +385,7 @@ export class CronogramaEnteService {
     if (!enteId) return [];
 
     const festivos = await this.prisma.diaNoLaborableEnte.findMany({
-      where: { enteId, deletedAt: null },
+      where: { enteId, activo: true, deletedAt: null },
       select: { fecha: true, fechaRecurrente: true, esRecurrente: true },
     });
 
@@ -419,7 +420,11 @@ export class CronogramaEnteService {
       const dd = String(fecha.getUTCDate()).padStart(2, '0');
       const mmdd = `${mm}-${dd}`;
 
-      if (festivosEnte.includes(fechaStr) || festivosEnte.includes(mmdd)) {
+      if (
+        esFeriadoNacional(fecha) ||
+        festivosEnte.includes(fechaStr) ||
+        festivosEnte.includes(mmdd)
+      ) {
         continue;
       }
 

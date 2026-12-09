@@ -4,10 +4,13 @@
  * El servidor es la fuente de verdad: nunca se confía en la fecha que mande el
  * frontend, se recalcula siempre a partir de la fecha de notificación.
  *
- * Son hábiles los días que no son sábado, domingo ni día no laborable del ente.
+ * Son hábiles los días que no son sábado, domingo, feriado nacional ni día no laborable
+ * del ente.
  * Los días no laborables pueden ser una fecha puntual (2026-08-15) o una fecha
  * recurrente anual en formato "MM-DD".
  */
+
+import { esFeriadoNacional } from '../common/utils/feriados-nacionales.util';
 
 /** Un día no laborable del ente, en la forma mínima que hace falta aquí. */
 export interface DiaNoLaborable {
@@ -51,6 +54,7 @@ export function esHabil(
 ): boolean {
   const diaSemana = fecha.getUTCDay();
   if (diaSemana === 0 || diaSemana === 6) return false; // domingo y sábado
+  if (esFeriadoNacional(fecha)) return false;
   if (indice.puntuales.has(soloFecha(fecha))) return false;
   if (indice.recurrentes.has(mmdd(fecha))) return false;
   return true;

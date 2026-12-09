@@ -1,3 +1,5 @@
+import { esFeriadoNacional } from './feriados-nacionales.util';
+
 export class BusinessDaysUtil {
   /**
    * Verifica si es fin de semana (sábado o domingo).
@@ -9,8 +11,8 @@ export class BusinessDaysUtil {
   }
 
   /**
-   * Verifica si es un día festivo del ente.
-   * Los festivos se reciben como parámetro (vienen de la BD).
+   * Verifica si es un día festivo: nacional o del ente.
+   * Los festivos del ente se reciben como parámetro (vienen de la BD).
    * Acepta formatos: "MM-DD" (recurrente) y "YYYY-MM-DD" (específico).
    */
   static isHoliday(date: Date, diasNoLaborablesEnte: string[]): boolean {
@@ -20,7 +22,11 @@ export class BusinessDaysUtil {
 
     const yyyymmdd = date.toISOString().split('T')[0];
 
-    return diasNoLaborablesEnte.includes(mmdd) || diasNoLaborablesEnte.includes(yyyymmdd);
+    return (
+      esFeriadoNacional(date) ||
+      diasNoLaborablesEnte.includes(mmdd) ||
+      diasNoLaborablesEnte.includes(yyyymmdd)
+    );
   }
 
   /**

@@ -54,13 +54,14 @@ describe('Feriados: ocurrencias', () => {
         f.esRecurrente ? f.fechaRecurrente! : dia(f.fecha!),
         ...extra,
       ]).map(dia);
-    expect(dias(recurrente('01-01'))).toEqual(['2027-01-01']);
+    expect(dias(recurrente('01-04'))).toEqual(['2027-01-04']);
+    expect(dias(recurrente('01-01'))).toEqual([]); // ya es feriado nacional
     expect(dias(recurrente('06-24'))).toEqual([]);
     expect(dias(especifico('2026-12-20'))).toEqual([]);
     expect(dias(especifico('2027-01-21'))).toEqual([]);
     expect(dias(especifico('2026-12-26'))).toEqual([]); // sábado
-    expect(dias(especifico('2026-12-25'))).toEqual(['2026-12-25']);
-    expect(dias(especifico('2026-12-25'), ['12-25'])).toEqual([]); // ya era feriado
+    expect(dias(especifico('2026-12-28'))).toEqual(['2026-12-28']);
+    expect(dias(especifico('2026-12-28'), ['12-28'])).toEqual([]); // ya era feriado
     expect(dias(recurrente('02-29'))).toEqual([]);
   });
 
