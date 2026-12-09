@@ -391,7 +391,10 @@ async function verificarDesiertosFase2(unidadId: string, pdf: Uint8Array<ArrayBu
         'Motivación de la declaratoria redactada para una prueba sin efectos administrativos.',
       informe: { numero: `INF-D2-${causal}-${marca}`, fecha: '2026-11-12' },
       resolucion: { numero: `RES-D2-${causal}-${marca}`, fecha: '2026-11-13' },
-      notificacion: { numero: `NOT-D2-${causal}-${marca}`, fecha: '2026-11-14' },
+      // Con la causal 1 no hay oficio (Mariana, 09/12): el front no manda sus datos.
+      ...(causal !== 1 && {
+        notificacion: { numero: `NOT-D2-${causal}-${marca}`, fecha: '2026-11-14' },
+      }),
     };
     await http('POST', `${cd}/fase-2/desierto`, { ...emision, causal: causal === 1 ? 2 : 1 }, 409);
     await http(
@@ -406,14 +409,15 @@ async function verificarDesiertosFase2(unidadId: string, pdf: Uint8Array<ArrayBu
     const desierto = await http<Evaluacion>('POST', `${cd}/fase-2/desierto`, emision);
     assert.equal(desierto.cerrada, true);
     assert.equal(desierto.desierto?.causal, causal);
-    // Un oficio por destinatario: todos los invitados con la causal 1; si no, quienes ofertaron.
-    const destinatarios = causal === 2 ? 1 : invitados.length;
+    // Un oficio por destinatario: ninguno con la causal 1; quienes ofertaron con la 2;
+    // todos los invitados si con la 3 nadie ofertó.
+    const destinatarios = causal === 1 ? 0 : causal === 2 ? 1 : invitados.length;
     const oficios = desierto.documentos.filter((d) => d.tipo === tipos[2]);
     assert.equal(oficios.length, destinatarios, `Causal ${causal}: un oficio por destinatario`);
     assert.equal(new Set(oficios.map((d) => d.invitadoId)).size, destinatarios);
     assert.deepEqual(
       [...new Set(desierto.documentos.map((d) => d.tipo))].sort(),
-      [...tipos].sort(),
+      (causal === 1 ? tipos.slice(0, 2) : tipos).sort(),
     );
     for (const d of desierto.documentos) {
       const word = await http<Buffer>('GET', `${cd}/documentos/${d.id}`);
@@ -527,15 +531,13 @@ async function main() {
   );
   assert.equal(ficha.data.unidadContratante?.id, unidad.id);
   await http('GET', `/unidad-contratante/${unidad.id}`);
-  // Un RNC vencido antes de la recepción de la oferta no califica.
+  // Un RNC vencido antes de la recepción de la oferta se guarda: el front solo avisa.
   const rutaPrimero = `${cd}/fase-2/invitados/${invitados[0].id}`;
   await http('PUT', `${rutaPrimero}/recepcion`, recepcionDirecta(980));
-  await http(
-    'PUT',
-    `${rutaPrimero}/evaluacion/LEGAL`,
-    { ...dictamenesDirecta.LEGAL, fechaVigenciaRnc: '2026-11-01' },
-    400,
-  );
+  await http('PUT', `${rutaPrimero}/evaluacion/LEGAL`, {
+    ...dictamenesDirecta.LEGAL,
+    fechaVigenciaRnc: '2026-11-01',
+  });
   for (const [indice, invitado] of invitados.slice(0, 2).entries()) {
     await evaluar(cd, invitado, indice ? 900 : 980, true);
   }

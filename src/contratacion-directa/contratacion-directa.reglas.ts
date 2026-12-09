@@ -357,7 +357,8 @@ export async function validarModulo(
       const cierre = fecha(datos, 'fechaCierreOfertas');
       // Un mensaje por regla, con el campo que la incumple.
       const reglas: [boolean, string][] = [
-        [acta <= autorizacion, 'fechaActa debe ser posterior a la fecha del Punto de Cuenta'],
+        // Desde el mismo día del Punto de Cuenta, nunca antes (Mariana, 09/12).
+        [acta < autorizacion, 'fechaActa no puede ser anterior a la fecha del Punto de Cuenta'],
         [
           fecha(datos, 'fechaVerificacionRnc') > acta,
           'fechaVerificacionRnc no puede ser posterior a fechaActa',

@@ -243,18 +243,8 @@ export class Fase2DirectaService {
       if (etapa === 'LEGAL') {
         if (datos.rnc != null) etapaDatos.rnc = opcion(datos, 'rnc', ['HABILITADO', 'EN_TRAMITE']);
         if (datos.fechaVigenciaRnc) etapaDatos.fechaVigenciaRnc = fecha(datos, 'fechaVigenciaRnc');
-        // El RNC tiene que estar vigente al recibir la oferta.
-        const recibida = objeto(invitado.recepcion).fecha;
-        if (
-          etapaDatos.rnc === 'HABILITADO' &&
-          typeof etapaDatos.fechaVigenciaRnc === 'string' &&
-          typeof recibida === 'string' &&
-          etapaDatos.fechaVigenciaRnc < recibida
-        ) {
-          throw new BadRequestException(
-            'fechaVigenciaRnc: el RNC estaba vencido a la fecha de recepción de la oferta',
-          );
-        }
+        // Un RNC vencido a la recepción no bloquea: se verifica fuera del sistema y el front
+        // lo muestra como aviso (Mariana, 09/12).
         if (datos.rncSoporteId)
           etapaDatos.rncSoporteId = await exigirArchivo(
             db,
@@ -386,17 +376,21 @@ export class Fase2DirectaService {
         );
       }
       const justificacion = texto(datos, 'justificacion');
+      // Con la causal 1 nadie presentó oferta: no hay oficio que notificar (Mariana, 09/12).
+      // Si el front aún manda los datos del oficio, se ignoran.
       const hitos = {
         informe: this.datosHito(datos.informe),
         resolucion: this.datosHito(datos.resolucion),
-        notificacion: this.datosHito(datos.notificacion),
+        notificacion: causal === 1 ? null : this.datosHito(datos.notificacion),
       };
       if (
         hitos.informe.fecha > hitos.resolucion.fecha ||
-        hitos.resolucion.fecha > hitos.notificacion.fecha
+        (hitos.notificacion && hitos.resolucion.fecha > hitos.notificacion.fecha)
       ) {
         throw new BadRequestException(
-          'Las fechas deben respetar la secuencia informe, resolución, notificación',
+          hitos.notificacion
+            ? 'Las fechas deben respetar la secuencia informe, resolución, notificación'
+            : 'Las fechas deben respetar la secuencia informe, resolución',
         );
       }
       await this.generarDocumentosDesierto(db, expediente, user.id, {
@@ -469,7 +463,7 @@ export class Fase2DirectaService {
   }
 
   /**
-   * Vuelve a generar los tres documentos del desierto con lo que se guardó al
+   * Vuelve a generar los documentos del desierto con lo que se guardó al
    * declararlo, por ejemplo después de corregir los datos del ente.
    */
   async regenerarDesierto(expedienteId: string, user: UsuarioActual) {
@@ -479,21 +473,22 @@ export class Fase2DirectaService {
       if (!config?.desiertoFase2) {
         throw new ConflictException('La Fase 2 no fue declarada desierta');
       }
+      const causal = numero(guardado, 'causal', 1, 3, true);
       await this.generarDocumentosDesierto(db, expediente, user.id, {
-        causal: numero(guardado, 'causal', 1, 3, true),
+        causal,
         justificacion: texto(guardado, 'justificacion'),
         informe: this.datosHito(guardado.informe),
         resolucion: this.datosHito(guardado.resolucion),
-        notificacion: this.datosHito(guardado.notificacion),
+        notificacion: causal === 1 ? null : this.datosHito(guardado.notificacion),
       });
       return this.leerEstado(db, expediente);
     });
   }
 
   /**
-   * Genera los documentos del desierto con sus plantillas: el informe, la resolución y
-   * un oficio por destinatario (todos los invitados con la causal 1; con las causales
-   * 2 y 3, quienes presentaron oferta). Los oficios comparten número.
+   * Genera los documentos del desierto con sus plantillas: el informe, la resolución y,
+   * con las causales 2 y 3, un oficio por cada oferente (todos los invitados si nadie
+   * ofertó). Los oficios comparten número. La causal 1 no lleva oficio.
    */
   private async generarDocumentosDesierto(
     db: Prisma.TransactionClient,
@@ -537,6 +532,7 @@ export class Fase2DirectaService {
       },
       data: { estaDesactualizado: true },
     });
+    if (!desierto.notificacion) return;
     for (const invitado of destinatariosDesierto(ctx, desierto.causal)) {
       await guardar(
         DOCUMENTOS_DESIERTO[2],
