@@ -1,4 +1,4 @@
-import { valorUnitarioUcau } from './valor-ucau.util';
+import { montoEnUcau, valorUnitarioUcau } from './valor-ucau.util';
 import { ContratoFormalizadoService } from '../../contrato-formalizado/contrato-formalizado.service';
 import { ExpedienteContratacionService } from '../../expediente-contratacion/expediente-contratacion.service';
 
@@ -52,5 +52,14 @@ describe('Valor unitario del UCAU', () => {
     expect(await guardar({ montoEstimadoBs: 8000, valorUcauBase: 100, valorUcau: 80 })).toBe(80);
     expect(await guardar({ montoEstimadoBs: 8000, valorUcauBase: 100 })).toBeNull();
     expect(await guardar({ montoEstimadoBs: 4000, valorUcauBase: 100 })).toBeUndefined();
+  });
+});
+
+describe('montoEnUcau', () => {
+  it('convierte con el valor unitario y redondea a 2 decimales', () => {
+    expect(montoEnUcau(174_000, 40)).toBe(4350);
+    expect(montoEnUcau(174_002.92, 40)).toBe(4350.07);
+    expect(montoEnUcau(100, 0)).toBeNull();
+    expect(montoEnUcau(100, null)).toBeNull();
   });
 });

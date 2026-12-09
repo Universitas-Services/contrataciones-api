@@ -3,6 +3,7 @@ import {
   formatDateToSpanishLong,
   formatToDDMMYYYY,
 } from '../../common/utils/date-formatter.util';
+import { montoEnUcau } from '../../common/utils/valor-ucau.util';
 import { cifraEnLetras } from '../../common/utils/numero-a-letras.util';
 import { condicionesDe, expandirBloques } from '../../formalizacion-fase4/bloques-contrato';
 import {
@@ -307,6 +308,7 @@ export function comunes(ctx: ContextoFase1) {
   const { expediente: e, ente, unidadUsuaria: uu, unidadContratante: uc } = ctx;
   const ap = datosDe(ctx, 'actividades-previas');
   const montos = montosPresupuesto(ctx.presupuesto);
+  const ucauPresupuesto = montoEnUcau(montos.total, e.valorUcau);
   return {
     cod_nomenclatura_proceso_cd: txt(e.codigoNomenclatura),
     // Las plantillas ponen el punto después del objeto y de los hechos.
@@ -328,9 +330,7 @@ export function comunes(ctx: ContextoFase1) {
     valor_ucau_base: bs(e.valorUcauBase),
     valor_ucau: e.valorUcau ? bs(e.valorUcau) : SIN_DATO,
     // El presupuesto (con IVA) expresado en UCAU; el monto de la Fase 0 sigue en valor_ucau_base.
-    ucau_presupuesto_cd: e.valorUcau
-      ? bs(Math.round((montos.total / e.valorUcau) * 100) / 100)
-      : SIN_DATO,
+    ucau_presupuesto_cd: ucauPresupuesto == null ? SIN_DATO : bs(ucauPresupuesto),
     monto_estimado_bs: bs(e.montoEstimadoBs),
     sub_total_cd: bs(montos.subtotal),
     iva_sub_total_cd: bs(montos.iva),
