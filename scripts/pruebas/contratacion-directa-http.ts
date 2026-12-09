@@ -516,7 +516,10 @@ async function main() {
       },
     ]),
   );
-  const { id, cd, f4, invitados } = await preparar(unidad.id, pdf);
+  // Tres invitados: el tercero queda descalificado en lo legal (QA de Verónica, MAN-34).
+  const { id, cd, f4, invitados } = await preparar(unidad.id, pdf, '', 3);
+  // Un hecho consumado no puede tener fecha posterior a hoy en Caracas (MAN-36).
+  const manana = new Date(Date.now() - 4 * 3_600_000 + 86_400_000).toISOString().slice(0, 10);
   // El ejecutor lee la Unidad Contratante del expediente y su detalle.
   const ficha = await http<{ data: { unidadContratante: { id: string } | null } }>(
     'GET',
@@ -533,9 +536,29 @@ async function main() {
     { ...dictamenesDirecta.LEGAL, fechaVigenciaRnc: '2026-11-01' },
     400,
   );
-  for (const [indice, invitado] of invitados.entries()) {
+  for (const [indice, invitado] of invitados.slice(0, 2).entries()) {
     await evaluar(cd, invitado, indice ? 900 : 980, true);
   }
+  // Mientras el tercero no esté evaluado, nadie tiene prelación (OBS-16).
+  const sinPrelacion = await http<{ invitados: Invitado[] }>('GET', `${cd}/fase-2`);
+  assert(
+    sinPrelacion.invitados.every((i) => i.prelacion == null),
+    'Prelación antes de tiempo',
+  );
+  const rutaTercero = `${cd}/fase-2/invitados/${invitados[2].id}`;
+  await http('PUT', `${rutaTercero}/recepcion`, { ...recepcionDirecta(850), fecha: manana }, 400);
+  await http('PUT', `${rutaTercero}/recepcion`, recepcionDirecta(850));
+  await http('PUT', `${rutaTercero}/evaluacion/LEGAL`, {
+    ...dictamenesDirecta.LEGAL,
+    respuestas: { rif: false },
+    observaciones: 'No consignó el RIF vigente',
+  });
+  const conPrelacion = await http<{ invitados: Invitado[] }>('GET', `${cd}/fase-2`);
+  assert.deepEqual(
+    invitados.map((i) => conPrelacion.invitados.find((x) => x.id === i.id)?.prelacion),
+    [2, 1, null],
+    'Prelación al terminar la evaluación, sin el descalificado',
+  );
   await http('POST', `${cd}/fase-2/cerrar`);
   const fase2 = await http<{ invitados: Invitado[] }>('GET', `${cd}/fase-2`);
   const primero = fase2.invitados.find((i) => i.id === invitados[1].id)!.evaluacionId;
@@ -602,9 +625,33 @@ async function main() {
     const word = await http<Buffer>('GET', `${cd}/fase-3/documentos/${doc.id}/download`);
     esWord(word);
     plantillaLlena(word, `fase 3 ${doc.tipo}`);
+    if (doc.tipo !== 'informe') continue;
+    // La descalificada aparece en la sección III y no en la verificación (IV y V).
+    const informe = new PizZip(word)
+      .file('word/document.xml')!
+      .asText()
+      .replace(/<\/w:p>/g, '\n')
+      .replace(/<[^>]+>/g, '');
+    const [identificacion, verificacion] = informe.split(/^IV\. PROCESO DE VERIFICACI/m);
+    assert(identificacion.includes('Proveedor CD 3'), 'Informe 3.1: falta la descalificada en III');
+    assert(
+      verificacion && !verificacion.includes('Proveedor CD 3'),
+      'Informe 3.1: descalificada en IV',
+    );
+    // La tasa BCV la trae la Fase 0; el expediente de prueba no la tiene.
+    const blancos = verificacion
+      .split('\n')
+      .filter((l) => /(?<!_)________(?!_)/.test(l) && !l.includes('Tasa BCV'));
+    assert(!blancos.length, `Informe 3.1: datos en blanco\n${blancos.join('\n')}`);
   }
   assert(!notificado.gates.puedeCerrar);
   assert(!(await http<Formalizacion>('GET', f4)).gates.faseHabilitada);
+  await http(
+    'POST',
+    `${cd}/fase-3/notificaciones/${primero}/acuse`,
+    archivo(pdf, { fecha: manana }),
+    400,
+  );
   const acuse = await http<Adjudicacion>(
     'POST',
     `${cd}/fase-3/notificaciones/${primero}/acuse`,
@@ -619,7 +666,11 @@ async function main() {
   );
   await http('POST', `${cd}/fase-3/cerrar`);
 
-  async function contratoDe(evaluacion: string, fechaFirma: string) {
+  async function contratoDe(
+    evaluacion: string,
+    fechaFirma: string,
+    rechazos: Record<string, string>[] = [],
+  ) {
     const ruta = `${f4}/contratos/${evaluacion}`;
     const precarga = await http<Contrato>('GET', ruta);
     assert(precarga.clauses.length > 0, 'La precarga debe traer el modelo de Fase 1');
@@ -639,6 +690,14 @@ async function main() {
       { clauses: precarga.clauses, datosDirecta: { ...datosDirecta, rncHabilitado: false } },
       400,
     );
+    for (const cambio of rechazos) {
+      await http(
+        'POST',
+        `${ruta}/generar`,
+        { clauses: precarga.clauses, datosDirecta: { ...datosDirecta, ...cambio } },
+        400,
+      );
+    }
     await http('PUT', ruta, { clauses: precarga.clauses, datosDirecta });
     const contrato = await http<Contrato>('POST', `${ruta}/generar`, {
       clauses: precarga.clauses,
@@ -667,7 +726,6 @@ async function main() {
     fechaCertificacionIncumplimiento: '2026-11-18',
     causalDecaimiento: 'RECHAZO EXPRESO',
     numCertificacionIncumplimiento: `CERT-${marca}`,
-    montoReadjudicadoBs: 980,
     plazoEjecucionSubsiguiente: 35,
     plazoTipoSubsiguiente: 'HABILES',
     montoManoObraSubsiguiente: 300,
@@ -687,7 +745,18 @@ async function main() {
     { ...certificado, fechaNotificacionAdjudicacionIncumplidor: '2026-11-15' },
     400,
   );
+  await http(
+    'PUT',
+    `${ciclo}/certificado`,
+    { ...certificado, fechaCertificacionIncumplimiento: manana },
+    400,
+  );
   await http('PUT', `${ciclo}/certificado`, certificado);
+  // Sin monto, el subsiguiente asume su propia oferta (OBS-63).
+  const conCertificado = await http<{
+    cicloActivo: { certificado: { montoReadjudicadoBs: number } };
+  }>('GET', f4);
+  assert.equal(conCertificado.cicloActivo.certificado.montoReadjudicadoBs, 980);
   await http('PUT', `${ciclo}/resolucion`, {
     numResolucionDecaimiento: `RES-DEC-${marca}`,
     fechaResolucionDecaimiento: '2026-11-19',
@@ -704,6 +773,12 @@ async function main() {
   await http(
     'POST',
     `${ciclo}/notificacion-subsiguiente/acuse`,
+    archivo(pdf, { fecha: manana }),
+    400,
+  );
+  await http(
+    'POST',
+    `${ciclo}/notificacion-subsiguiente/acuse`,
     archivo(pdf, { fecha: '2026-11-24' }),
   );
   const cerrado = await http<Formalizacion>('POST', `${ciclo}/cerrar`);
@@ -716,7 +791,11 @@ async function main() {
     assert(id, `El paso ${paso} del decaimiento debe tener su documento`);
     plantillaLlena(await http<Buffer>('GET', `${f4}/documentos/${id}/download`), paso);
   }
-  await contratoDe(segundo, '2026-11-25');
+  // Acuse 24/11: el límite de firma es el 04/12; la consulta del RNC va entre acuse y firma (MAN-37).
+  await contratoDe(segundo, '2026-11-25', [
+    { fechaFirma: '2026-12-07', fechaConsultaRnc: '2026-12-07' },
+    { fechaConsultaRnc: '2026-11-20' },
+  ]);
   // Con el contrato generado ya no procede el decaimiento.
   const contratado = await http<Formalizacion>('GET', f4);
   assert.equal(
