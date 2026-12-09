@@ -139,6 +139,26 @@ export function numeroDeContratoEnClausula(html: string): string {
     );
 }
 
+/**
+ * El front de CD guarda algunas variables con sufijo `_cd` (evento_inicio_plazo_cd) y las
+ * cláusulas genéricas las marcan con `_au_au`: son el mismo dato y se completan entre sí (N7).
+ */
+export function tokensConAliasDirecta(
+  tokens: Record<string, string | null>,
+): Record<string, string | null> {
+  const completos = { ...tokens };
+  for (const [id, valor] of Object.entries(tokens)) {
+    if (!valor?.trim()) continue;
+    const par = id.endsWith('_cd')
+      ? id.replace(/_cd$/, '_au_au')
+      : id.endsWith('_au_au')
+        ? id.replace(/_au_au$/, '_cd')
+        : null;
+    if (par && !completos[par]?.trim()) completos[par] = valor;
+  }
+  return completos;
+}
+
 export function variablesContratoDirecta(
   clauses: ClausulaContrato[],
   tokens: Record<string, string | null>,
@@ -155,8 +175,9 @@ export function variablesContratoDirecta(
     'cargo_rep_legal_adjudicado_cd',
     'datos_registro_mercantil_adjudicado_cd',
   ]);
+  const completos = tokensConAliasDirecta(tokens);
   return [...new Set(clauses.flatMap((c) => extraerTokenIds(c.cuerpoHtml ?? '')))].filter(
-    (id) => !tokens[id]?.trim() && !identificacion.has(id),
+    (id) => !completos[id]?.trim() && !identificacion.has(id),
   );
 }
 

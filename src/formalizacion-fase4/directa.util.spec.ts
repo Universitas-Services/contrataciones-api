@@ -227,7 +227,8 @@ describe('Formalización de Contratación Directa', () => {
         ...tokensContratoDirecta({}, datos),
         plazo_ejecucion_dias_au_au: '15',
         tipo_plazo_cd: 'hábiles',
-        evento_inicio_plazo_au_au: 'la suscripción del Acta de Inicio correspondiente',
+        // El front guarda el evento con sufijo _cd; la cláusula genérica lo marca _au_au (N7).
+        evento_inicio_plazo_cd: 'la suscripción del Acta de Inicio correspondiente',
       },
       [{ titulo: plazo.titulo, cuerpoHtml: `<p>${plazo.cuerpo}</p>` }],
       condicionesDe(null),
@@ -252,5 +253,19 @@ describe('Contratación Directa — causal del decaimiento', () => {
     );
     expect(textoCausalDecaimiento('RECHAZO EXPRESO')).toMatch(/^la manifestación expresa/);
     expect(textoCausalDecaimiento(null)).toBeNull();
+  });
+});
+
+describe('Variables del contrato de CD con sufijo _cd o _au_au', () => {
+  it('el evento guardado como _cd satisface la píldora _au_au de la cláusula (N7)', () => {
+    const clausula = {
+      titulo: 'PLAZO',
+      cuerpoHtml:
+        '<p>Desde <span class="contract-pill" data-token-id="evento_inicio_plazo_au_au">[EVENTO INICIO PLAZO]</span></p>',
+    };
+    expect(variablesContratoDirecta([clausula], {})).toContain('evento_inicio_plazo_au_au');
+    expect(
+      variablesContratoDirecta([clausula], { evento_inicio_plazo_cd: 'la firma del contrato' }),
+    ).not.toContain('evento_inicio_plazo_au_au');
   });
 });
