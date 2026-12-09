@@ -253,6 +253,15 @@ export class DecaimientoService {
     const subsiguienteId = await this.resolverSubsiguiente(expedienteId, ciclo, dto, user);
 
     if (ciclo.decision === 'SUBSIGUIENTE') {
+      const estadoDirecta = expediente.esDirecta
+        ? await this.fase4.getEstado(expedienteId, user)
+        : null;
+      const proximo = estadoDirecta?.oferentes.find((o) => o.evaluacionId === subsiguienteId);
+      // En CD total el subsiguiente asume todo por lo que ofertó: si no se indica otro
+      // monto, se toma su oferta (OBS-63).
+      if (expediente.esDirecta && !esParcial && dto.montoReadjudicadoBs == null) {
+        dto.montoReadjudicadoBs = proximo?.montoOfertaBs ?? undefined;
+      }
       const faltantes: string[] = [];
       if (esParcial) {
         if (!dto.alcanceReadjudicacionParcial?.trim())
@@ -272,8 +281,6 @@ export class DecaimientoService {
         throw new BadRequestException(`Faltan datos de la readjudicación: ${faltantes.join(', ')}`);
       }
       if (expediente.esDirecta) {
-        const estado = await this.fase4.getEstado(expedienteId, user);
-        const proximo = estado.oferentes.find((o) => o.evaluacionId === subsiguienteId);
         const montoAsignado = esParcial
           ? dto.montoReadjudicadoParcialBs!
           : dto.montoReadjudicadoBs!;
