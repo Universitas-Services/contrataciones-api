@@ -111,6 +111,8 @@ export const cadena = (valor: unknown): string =>
   typeof valor === 'string' ? valor : typeof valor === 'number' ? String(valor) : '';
 /** Texto largo del formulario: si llega con formato (HTML), sale como texto con sus párrafos. */
 export const largo = (valor: unknown) => txt(aTextoPlano(cadena(valor)));
+/** La plantilla pone el punto final: se quita el del dato para no repetirlo. */
+export const sinPunto = (valor: string) => valor.replace(/[\s.]+$/, '');
 
 /**
  * Cédula con su prefijo una sola vez: la base la guarda como "V-13.456.789" y las
