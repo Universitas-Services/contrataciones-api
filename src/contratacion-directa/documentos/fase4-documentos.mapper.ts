@@ -265,15 +265,51 @@ export interface ClausulaDirectaDoc {
  * Contrato definitivo. `tokens` son los del contrato (Fase 4 y formulario CD);
  * las cláusulas vacías se omiten antes de numerar para no saltar ordinales.
  */
+/**
+ * Adjudicación parcial en el contrato: renglones, partidas, cantidades, plazo y monto del
+ * adjudicado. Texto provisional hasta la redacción final de Mariana.
+ */
+function adjudicacionParcialContrato(
+  ctx: ContextoDirecta,
+  tokens: Record<string, string | null>,
+  evaluacionId?: string,
+) {
+  const dictamen = evaluacionId ? dictamenDe(ctx, evaluacionId) : undefined;
+  if (ctx.caracterAdjudicacion !== 'PARCIAL' || !dictamen) {
+    return { es_adjudicacion_parcial_cd: false, renglones_adjudicados_cd: [] };
+  }
+  const ids = dictamen.itemIds ?? [];
+  const dias = tokens.plazo_ejecucion_dias_au_au?.trim();
+  return {
+    es_adjudicacion_parcial_cd: true,
+    renglones_parcial_cd: numerosRenglon(ctx, ids),
+    partidas_parcial_cd: dictamen.partidas?.length ? dictamen.partidas.join(', ') : SIN_DATO,
+    plazo_parcial_cd: dias ? `${dias} días ${tokens.tipo_plazo_cd ?? 'continuos'}` : SIN_DATO,
+    monto_parcial_cd: txt(tokens.monto_contrato_numeros_au_au),
+    renglones_adjudicados_cd: ctx.presupuesto
+      .map((item, i) => ({ item, numero: i + 1 }))
+      .filter(({ item }) => item.id && ids.includes(item.id))
+      .map(({ item, numero }) => ({
+        num_renglon_cd: String(numero),
+        desc_renglon_cd: txt(item.descripcion),
+        cantidad_renglon_cd: String(item.cantidad ?? '').replace('.', ',') || SIN_DATO,
+        unidad_renglon_cd: txt(item.unidad),
+        partida_renglon_cd: txt(item.partida),
+      })),
+  };
+}
+
 export function datosContratoDirecta(
   ctx: ContextoDirecta,
   tokens: Record<string, string | null>,
   clausulas: ClausulaDirectaDoc[],
   ordinalClausula: (numero: number) => string,
+  evaluacionId?: string,
 ) {
   const vigentes = clausulas.filter((c) => c.cuerpo.trim() || c.titulo.trim());
   return {
     ...comunesFase4(ctx),
+    ...adjudicacionParcialContrato(ctx, tokens, evaluacionId),
     es_contrato_marco_cd: false,
     num_contrato_cd: txt(tokens.num_contrato_cd),
     nombre_proveedor_adjudicado_cd: txt(tokens.nombre_contratista_au_au),

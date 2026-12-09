@@ -188,6 +188,34 @@ describe('Formalización de Contratación Directa', () => {
     expect(plano).not.toContain('este Contrato N° CD-2026-001');
   });
 
+  it('en adjudicación parcial el contrato detalla renglones, partidas, plazo y monto (N4)', () => {
+    const ctx = contextoDirecta();
+    ctx.caracterAdjudicacion = 'PARCIAL';
+    ctx.fase3.dictamenes = {
+      ev1: { adjudicado: true, itemIds: ['item-2'], partidas: ['4.04.01'] },
+    };
+    const tokens = {
+      ...tokensContratoDirecta({}, datos),
+      plazo_ejecucion_dias_au_au: '20',
+      tipo_plazo_cd: 'continuos',
+      monto_contrato_numeros_au_au: '1.500,00',
+    };
+    const plano = (evaluacionId?: string) =>
+      new PizZip(crearContratoDirectaDocx(ctx, tokens, [], condicionesDe(null), evaluacionId))
+        .file('word/document.xml')
+        ?.asText()
+        .replace(/<\/w:p>/g, '\n')
+        .replace(/<[^>]+>/g, '');
+    const t = plano('ev1')!;
+    expect(t).toContain('ADJUDICACIÓN PARCIAL y comprende únicamente los renglones N° 2');
+    expect(t).toContain('partida(s) N° 4.04.01, por un monto de Bs. 1.500,00 (Con IVA)');
+    expect(t).toContain('plazo de ejecución de 20 días continuos');
+    expect(t).toMatch(/- Renglón N° 2: .+\. Cantidad: .+\. Partida: .+\./);
+    expect(t).not.toMatch(/\{[#/^]?\w+\}/);
+    ctx.caracterAdjudicacion = 'TOTAL';
+    expect(plano('ev1')).not.toContain('ADJUDICACIÓN PARCIAL');
+  });
+
   it('la cláusula de plazo lleva el tipo de días del plazo adjudicado', () => {
     const { CLAUSULAS_GENERICAS_SEED } = jest.requireActual<{
       CLAUSULAS_GENERICAS_SEED: Array<{ titulo: string; cuerpo: string }>;

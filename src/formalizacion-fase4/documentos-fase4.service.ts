@@ -234,6 +234,7 @@ export class DocumentosFase4Service {
               contrato.tokens,
               contrato.clauses,
               contrato.bloques,
+              contrato.evaluacionId,
             ),
           )
         : await this.generador.renderizarYSubir(
