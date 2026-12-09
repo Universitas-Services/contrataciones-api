@@ -4,7 +4,7 @@ import {
   formatToDDMMYYYY,
 } from '../../common/utils/date-formatter.util';
 import { montoEnUcau } from '../../common/utils/valor-ucau.util';
-import { cifraEnLetras } from '../../common/utils/numero-a-letras.util';
+import { cifraEnLetras, porcentajeEnLetras } from '../../common/utils/numero-a-letras.util';
 import { condicionesDe, expandirBloques } from '../../formalizacion-fase4/bloques-contrato';
 import {
   ordenarClausulas,
@@ -615,9 +615,14 @@ export function datosCondiciones(ctx: ContextoFase1) {
     // Las plantillas escriben el punto después de la marca.
     forma_responsabilidad_social_cd: txt(cadena(ag.formaCrs).replace(/[\s.]+$/, '')),
     porcentaje_fiel_cumplimiento_cd: txt(ag.porcentajeFielCumplimiento),
+    // La retención usa el porcentaje cargado en la Fase 1, no uno fijo.
+    porcentaje_fiel_cumplimiento_letras_cd:
+      porcentajeEnLetras(cadena(ag.porcentajeFielCumplimiento)) ?? SIN_DATO,
     retencion_fiel_cumplimiento_cd: si(ag.retencionFielCumplimiento),
     requiere_garantia_laboral_cd: si(ag.requiereGarantiaLaboral),
     porcentaje_garantia_laboral_cd: txt(ag.porcentajeGarantiaLaboral),
+    porcentaje_garantia_laboral_letras_cd:
+      porcentajeEnLetras(cadena(ag.porcentajeGarantiaLaboral)) ?? SIN_DATO,
     retencion_fianza_laboral_cd: si(ag.requiereGarantiaLaboral) && si(ag.retencionFianzaLaboral),
     poliza_responsabilidad_civil_cd: civil,
     monto_responsabilidad_civil_bs_cd: civil && montoCivil > 0 ? bs(montoCivil) : SIN_DATO,

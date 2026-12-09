@@ -141,3 +141,18 @@ export function cifraEnLetras(monto: number): string {
   const texto = enteroALetras(entero);
   return centimos > 0 ? `${texto} CON ${String(centimos).padStart(2, '0')}/100` : texto;
 }
+
+/**
+ * Un porcentaje en letras minúsculas, para "retención del diez por ciento (10%)".
+ * Los decimales se leen como número: 12,5 → "doce coma cinco"; 12,50 → "doce coma cincuenta".
+ */
+export function porcentajeEnLetras(valor: number | string | null | undefined): string | null {
+  const texto = String(valor ?? '')
+    .trim()
+    .replace(',', '.');
+  if (!texto || !Number.isFinite(Number(texto)) || Number(texto) < 0) return null;
+  const [entero, decimales] = texto.split('.');
+  const letras = enteroALetras(Number(entero)).toLowerCase();
+  const sinCeros = decimales?.replace(/0+$/, '');
+  return sinCeros ? `${letras} coma ${enteroALetras(Number(decimales)).toLowerCase()}` : letras;
+}
