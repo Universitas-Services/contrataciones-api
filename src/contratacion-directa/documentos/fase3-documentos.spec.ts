@@ -281,33 +281,6 @@ describe('Documentos de la Fase 3 de Contratación Directa', () => {
     expect(informe).toMatch(/FECHA: \S/);
   });
 
-  it('con opinión NO FAVORABLE la Comisión no pide adjudicar y la resolución se aparta (N1, N3)', () => {
-    const docs = documentos.map((d) =>
-      d.tipo === 'opinion'
-        ? {
-            ...d,
-            sentido: 'NO_FAVORABLE' as const,
-            datos: { motivacion: 'El precio supera el mercado.' },
-          }
-        : d.tipo === 'resolucion'
-          ? { ...d, datos: { ...d.datos, justificacionApartamiento: 'La urgencia lo exige.' } }
-          : d,
-    ) as DocumentoFase3Doc[];
-    const ctx = total();
-    const opinion = generar(ctx, 'opinion', docs);
-    expect(opinion).toContain('emite OPINIÓN NO FAVORABLE');
-    expect(opinion).toContain('por las siguientes razones: El precio supera el mercado.');
-    expect(opinion).not.toContain('proceda con la formalización');
-    limpio(opinion);
-    const resolucion = generar(ctx, 'resolucion', docs);
-    expect(resolucion).not.toContain('y amparado bajo el Informe de Opinión Técnica');
-    expect(resolucion).toContain('Opinión Técnica No Favorable N° OP-3');
-    expect(resolucion).toContain('se aparta motivadamente de dicha opinión');
-    expect(resolucion).toContain('las siguientes razones: La urgencia lo exige.');
-    limpio(resolucion);
-    expect(generar(total(), 'resolucion')).not.toContain('se aparta motivadamente');
-  });
-
   it('el informe 3.1 une el análisis de costos en un párrafo y concuerda en número (N6)', () => {
     const t = generar(total(), 'informe');
     expect(t).toMatch(
@@ -316,16 +289,5 @@ describe('Documentos de la Fase 3 de Contratación Directa', () => {
     expect(t).not.toMatch(/^- Dictamen:/m);
     expect(t).not.toContain('la(s) Estructura(s)');
     expect(t).toContain('análisis exhaustivo de las Estructuras de Costos');
-  });
-
-  it('en parcial la notificación detalla renglones, partida, cantidad, plazo y monto (N4)', () => {
-    const t = generar(parcial(), 'notificacion');
-    expect(t).toContain('La presente adjudicación es PARCIAL y comprende los renglones N° 1');
-    expect(t).toContain(
-      'por un monto de Bs. 2.000,00 (Con IVA) y un plazo de ejecución de 30 días hábiles',
-    );
-    expect(t).toMatch(/- Renglón N° 1: .+\. Cantidad: .+\. Partida: .+\./);
-    limpio(t);
-    expect(generar(total(), 'notificacion')).not.toContain('adjudicación es PARCIAL');
   });
 });

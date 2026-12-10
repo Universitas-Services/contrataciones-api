@@ -32,7 +32,6 @@ export function crearContratoDirectaDocx(
   tokens: Record<string, string | null>,
   clausulas: ClausulaContrato[],
   bloques: CondicionesBloques,
-  evaluacionId?: string,
 ): Buffer {
   tokens = tokensConAliasDirecta(tokens);
   const resueltas = ordenarClausulas(clausulas).map((c) => ({
@@ -47,6 +46,6 @@ export function crearContratoDirectaDocx(
   }));
   return renderizarPlantillaDirecta(
     PLANTILLAS_FASE4_DIRECTA.CONTRATO,
-    datosContratoDirecta(ctx, tokens, resueltas, ordinalClausula, evaluacionId),
+    datosContratoDirecta(ctx, tokens, resueltas, ordinalClausula),
   );
 }

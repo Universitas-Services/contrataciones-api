@@ -230,17 +230,6 @@ function datosAdjudicado(ctx: ContextoDirecta, o: Oferente, oferentes: Oferente[
       .filter((item) => item.id && ids.includes(item.id))
       .map((item) => item.descripcion)
       .join('; '),
-    // Adjudicación parcial: detalle por renglón para la notificación y el contrato.
-    renglones_adjudicados_cd: ctx.presupuesto
-      .map((item, i) => ({ item, numero: i + 1 }))
-      .filter(({ item }) => item.id && ids.includes(item.id))
-      .map(({ item, numero }) => ({
-        num_renglon_cd: String(numero),
-        desc_renglon_cd: txt(item.descripcion),
-        cantidad_renglon_cd: String(item.cantidad ?? '').replace('.', ',') || SIN_DATO,
-        unidad_renglon_cd: txt(item.unidad),
-        partida_renglon_cd: txt(item.partida),
-      })),
     monto_fiel_cumplimiento_bs_cd: fiel.bs,
     monto_fiel_cumplimiento_bs_letras_cd: fiel.letras,
     monto_garantia_laboral_bs_cd: laboral.bs,
@@ -408,14 +397,6 @@ export function datosFase3(ctx: ContextoDirecta, documentos: DocumentoFase3Doc[]
       : sentido === 'NO_FAVORABLE'
         ? ' No Favorable'
         : ' Favorable',
-    // Opinión NO FAVORABLE: la Comisión expone sus motivos y la Máxima Autoridad se aparta
-    // motivadamente (Arts. 9 y 18.4 LOPA). Los textos definitivos los da Mariana.
-    opinion_no_favorable_cd: !!opinion && sentido === 'NO_FAVORABLE',
-    motivos_opinion_comision_cd: sinPunto(largo(opinion?.datos?.motivacion)) || SIN_DATO,
-    justificacion_apartamiento_cd:
-      sinPunto(
-        largo(resolucion?.datos?.justificacionApartamiento ?? resolucion?.datos?.motivacion),
-      ) || SIN_DATO,
     num_resolucion_adjudicacion_cd: txt(resolucion?.numero),
     justificacion_principios_lcp_cd: largo(resolucion?.datos?.motivacion).replace(/[\s.]+$/, ''),
   };

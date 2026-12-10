@@ -562,12 +562,9 @@ async function verificarParcialNoFavorable(unidadId: string, pdf: Uint8Array<Arr
   });
   const esperado: Record<string, string[]> = {
     informe: ['INFORME N°: INF-PNF-', 'ADJUDICACIÓN PARCIAL'],
+    // Dictamen, CONSIDERANDO y redacción parcial van según el documento funcional (Mariana).
     opinion: ['ACTA N°: OP-PNF-', 'OPINIÓN NO FAVORABLE', '(UCAU), esta Comisión'],
-    resolucion: ['Opinión Técnica No Favorable N° OP-PNF-', 'se aparta motivadamente'],
-    notificacion: [
-      'La presente adjudicación es PARCIAL',
-      'plazo de ejecución de 20 días continuos',
-    ],
+    resolucion: ['Opinión Técnica No Favorable N° OP-PNF-'],
   };
   for (const doc of notificado.documentos) {
     const word = await http<Buffer>('GET', `${cd}/fase-3/documentos/${doc.id}/download`);
@@ -601,7 +598,6 @@ async function verificarParcialNoFavorable(unidadId: string, pdf: Uint8Array<Arr
   const word = await http<Buffer>('GET', `${f4}/documentos/${contrato.documentoId}/download`);
   plantillaLlena(word, 'CONTRATO parcial');
   const contratoTexto = textoWord(word);
-  assert(contratoTexto.includes('ADJUDICACIÓN PARCIAL'), 'Contrato parcial sin su bloque');
   assert(!/\[[A-ZÁÉÍÓÚÑ ]{6,}\]/.test(contratoTexto), 'Contrato con corchetes sin resolver');
   await http('POST', `${f4}/cerrar`);
   const cerrado = await prisma.expedienteContratacion.findUniqueOrThrow({ where: { id } });
