@@ -3,6 +3,7 @@ import { renderizarPlantillaDirecta } from './plantilla-directa';
 import * as f1 from './fase1-documentos.mapper';
 import * as f2 from './fase2-documentos.mapper';
 import * as f3 from './fase3-documentos.mapper';
+import type { TipoDocumentoFase3Directa } from '../fase3.dto';
 import { contextoFase1 } from './fase1-documentos.fixture';
 import { contextoDirecta } from './fases-documentos.fixture';
 
@@ -102,7 +103,7 @@ const casos: [string, Record<string, unknown>][] = [
   ['cd-invitacion.docx', f1.datosInvitacion(c1, c1.invitados[0] as never)],
   ['cd-f2-informe-desierto.docx', f2.datosInformeDesierto(cd, desierto(1))],
   ['cd-f2-resolucion-desierto.docx', f2.datosResolucionDesierto(cd, desierto(2))],
-  ...(Object.keys(f3.PLANTILLAS_FASE3_DIRECTA) as f3.DocumentoFase3Doc['tipo'][]).map(
+  ...(Object.keys(f3.PLANTILLAS_FASE3_DIRECTA) as TipoDocumentoFase3Directa[]).map(
     (tipo) =>
       [
         f3.PLANTILLAS_FASE3_DIRECTA[tipo],
