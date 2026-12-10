@@ -41,6 +41,23 @@ describe('Formalización de Contratación Directa', () => {
       exigirContratoDirectaCompleto({ ...datos, fechaFirma: '2026-11-12' }, notificacion, []),
     ).toThrow('no puede ser anterior a la notificación (16/11/2026)');
     expect(() => exigirContratoDirectaCompleto(datos, notificacion, [])).not.toThrow();
+    // MAN-39: el lapso de garantía post-ejecución es un entero mayor que 0.
+    for (const lapso of ['0', '-5', 'sin lapso']) {
+      expect(() =>
+        exigirContratoDirectaCompleto(
+          { ...datos, variables: { lapso_minimo_garantia_post_cd: lapso } },
+          notificacion,
+          [],
+        ),
+      ).toThrow('mayor que 0');
+    }
+    expect(() =>
+      exigirContratoDirectaCompleto(
+        { ...datos, variables: { lapso_minimo_garantia_post_au_au: '180' } },
+        notificacion,
+        [],
+      ),
+    ).not.toThrow();
     // MAN-37: suscripción hasta el límite de firma; consulta SNC entre notificación y firma.
     const limite = fechaDirecta('2026-11-26');
     expect(() =>

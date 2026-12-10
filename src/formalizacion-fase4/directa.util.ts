@@ -226,6 +226,15 @@ export function exigirContratoDirectaCompleto(
   }
   if (faltantes.length)
     throw new BadRequestException(`Complete las variables del contrato: ${faltantes.join(', ')}.`);
+  // MAN-39: la garantía post-ejecución exige un lapso mayor que 0 (Arts. 116.5 y 149 LCP).
+  for (const id of ['lapso_minimo_garantia_post_cd', 'lapso_minimo_garantia_post_au_au']) {
+    const valor = datos.variables?.[id]?.trim();
+    if (valor && !(Number.parseInt(valor, 10) > 0)) {
+      throw new BadRequestException(
+        'El lapso mínimo de la garantía post-ejecución debe ser un número entero mayor que 0.',
+      );
+    }
+  }
 }
 
 export function reservasDirectaParcial(
