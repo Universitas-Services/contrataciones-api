@@ -14,7 +14,9 @@ import {
   DOCUMENTOS_DESIERTO,
   ETAPAS_DIRECTA,
   assertFaseModificable,
+  cierreRecepcion,
   criteriosEvaluacion,
+  exigirDesiertoTrasRecepcion,
   exigirArchivo,
   fecha,
   hora,
@@ -22,6 +24,7 @@ import {
   objeto,
   opcion,
   razonabilidadDirecta,
+  recepcionVencida,
   texto,
   textoOpcional,
   type DatosDirecta,
@@ -131,6 +134,7 @@ export class Fase2DirectaService {
     const legal = modulos['calificacion-legal']?.datos ?? {};
     // La oferta se registra con IVA, así que se compara contra el total con IVA (MM7).
     const presupuesto = montosDesdeSubtotal(Number(total._sum.totalItem ?? 0));
+    const cierre = cierreRecepcion(modulos['acta-inicio-invitacion']?.datos ?? {});
     return {
       invitados,
       documentos,
@@ -145,6 +149,9 @@ export class Fase2DirectaService {
       margenDesviacion: Number(modulos['razonabilidad-economica']?.datos.margenDesviacion ?? 0),
       puedeDeclararDesierto: puedeModificar,
       causalSugerida: procesados && !hayCalificados ? (huboOferta ? 2 : 1) : null,
+      // La causal 1 solo procede vencido el lapso de recepción (MAN-41).
+      cierreRecepcion: cierre,
+      recepcionVencida: recepcionVencida(cierre),
       puedeAvanzar: puedeModificar && procesados && hayCalificados,
     };
   }
@@ -394,6 +401,12 @@ export class Fase2DirectaService {
             ? 'Las fechas deben respetar la secuencia informe, resolución, notificación'
             : 'Las fechas deben respetar la secuencia informe, resolución',
         );
+      }
+      if (causal === 1) {
+        exigirDesiertoTrasRecepcion(estado.cierreRecepcion, {
+          informe: hitos.informe.fecha,
+          resolucion: hitos.resolucion.fecha,
+        });
       }
       await this.generarDocumentosDesierto(db, expediente, user.id, {
         causal,

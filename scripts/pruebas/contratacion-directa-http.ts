@@ -413,6 +413,17 @@ async function verificarDesiertosFase2(unidadId: string, pdf: Uint8Array<ArrayBu
       },
       400,
     );
+    if (causal === 1) {
+      // El informe no puede fecharse antes de vencer la recepción (10/11) (MAN-41).
+      await http(
+        'POST',
+        `${cd}/fase-2/desierto`,
+        { ...emision, informe: { ...emision.informe, fecha: '2026-11-09' } },
+        400,
+      );
+      const estado = await http<{ recepcionVencida: boolean }>('GET', `${cd}/fase-2`);
+      assert.equal(estado.recepcionVencida, true);
+    }
     const desierto = await http<Evaluacion>('POST', `${cd}/fase-2/desierto`, emision);
     assert.equal(desierto.cerrada, true);
     assert.equal(desierto.desierto?.causal, causal);
