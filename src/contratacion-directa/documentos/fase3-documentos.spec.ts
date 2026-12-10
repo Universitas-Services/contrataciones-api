@@ -195,6 +195,12 @@ describe('Documentos de la Fase 3 de Contratación Directa', () => {
     );
     expect(t).not.toContain('pluralidad de oferentes');
     expect(t).not.toContain('Segunda Opción');
+    // OBS-83: la conclusión concuerda con un solo proveedor.
+    expect(t).toContain('concluye que la propuesta evaluada satisface los requerimientos');
+    expect(t).toContain('análisis exhaustivo de la Estructura de Costos');
+    expect(generar(total(), 'informe')).toContain(
+      'concluye que las propuestas evaluadas satisfacen los requerimientos',
+    );
     const r = generar(ctx, 'resolucion');
     expect(r).not.toContain('ORDEN DE PRELACIÓN');
     expect(r).toContain('SEGUNDO: EXIGIR EL COMPROMISO');

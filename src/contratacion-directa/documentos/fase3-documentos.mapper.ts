@@ -365,6 +365,11 @@ export function datosFase3(ctx: ContextoDirecta, documentos: DocumentoFase3Doc[]
     // Singular o plural según cuántas ofertas se evaluaron y cuántos resultaron adjudicados.
     texto_propuestas_evaluadas_cd:
       calificados.length > 1 ? 'las propuestas evaluadas' : 'la propuesta evaluada',
+    // OBS-83: la conclusión del informe concuerda con el número de proveedores.
+    texto_propuestas_satisfacen_cd:
+      calificados.length > 1
+        ? 'las propuestas evaluadas satisfacen'
+        : 'la propuesta evaluada satisface',
     texto_ofertas_cd: calificados.length > 1 ? 'las ofertas' : 'la oferta',
     texto_adjudicatarios_deberan_cd:
       adjudicados.length > 1 ? 'Los adjudicatarios deberán' : 'El adjudicatario deberá',
@@ -422,7 +427,10 @@ export function datosOpinionFase3(ctx: ContextoDirecta, documentos: DocumentoFas
     ...datosFase3(ctx, documentos),
     ...firmas,
     justificacion_seleccion_cd: ctx.invitados.length
-      ? ctx.invitados.map((i) => `${i.razonSocial}: ${cadena(i.justificacion)}`).join('\n')
+      ? // Cada justificación cierra con su punto; la plantilla pone el de la última (MAN-33).
+        ctx.invitados
+          .map((i) => `${i.razonSocial}: ${sinPunto(cadena(i.justificacion))}`)
+          .join('.\n')
       : SIN_DATO,
   };
 }

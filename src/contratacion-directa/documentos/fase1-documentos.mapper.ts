@@ -143,7 +143,7 @@ export function designacion(valor: unknown): string {
       /^(designad|proclamad|nombrad|elect|facultad)[oa](\(a\))?\s+(seg[uú]n|mediante|por)\s+/i,
       '',
     );
-  return txt(limpio);
+  return txt(sinPunto(limpio));
 }
 
 /** "10:00" → "10:00 a. m."; lo que no es una hora válida se devuelve vacío. */
@@ -341,7 +341,7 @@ export function comunes(ctx: ContextoFase1) {
     num_punto_cuenta_cd: txt(ap.numeroPuntoCuenta),
     fec_emision_ptoc_cd: fecha(ap.fechaPuntoCuenta),
     hechos_causal_cd: sinPunto(largo(ap.hechos)),
-    descarte_competitivas_cd: largo(ap.imposibilidadCompetitiva),
+    descarte_competitivas_cd: sinPunto(largo(ap.imposibilidadCompetitiva)),
     num_certificacion_presupuestaria_cd: txt(ap.certificacionPresupuestaria),
     fec_estudio_mercado_cd: fecha(ap.fechaEstudioMercado),
     situacion_pac_cd: SITUACION_PAC[String(ap.situacionPac)] ?? txt(ap.situacionPac),
@@ -377,7 +377,10 @@ export function datosActividadesPrevias(ctx: ContextoFase1) {
     supervision_contrato_cd: largo(ap.supervision),
     // La justificación y el conflicto de interés se registran por proveedor.
     justificacion_seleccion_cd: ctx.invitados.length
-      ? ctx.invitados.map((i) => `${i.razonSocial}: ${i.justificacion}`).join('\n')
+      ? // Cada justificación cierra con su punto; la plantilla pone el de la última (MAN-33).
+        ctx.invitados
+          .map((i) => `${i.razonSocial}: ${sinPunto(cadena(i.justificacion))}`)
+          .join('.\n')
       : SIN_DATO,
     conflicto_interes_cd: ctx.invitados.length
       ? 'Se certifica la ausencia de conflicto de intereses con los proveedores sugeridos, según la declaración jurada consignada por cada uno.'
@@ -501,7 +504,7 @@ export function datosInvitacion(ctx: ContextoFase1, invitado: InvitadoDocumento)
     dias_validez_oferta_cd: txt(acta.diasValidezOferta),
     fec_recepcion_oferta_cd: fecha(acta.fechaCierreOfertas),
     hora_limite_entrega_oferta_cd: txt(acta.horaCierreOfertas),
-    lugar_recepcion_oferta_cd: txt(acta.lugarRecepcion),
+    lugar_recepcion_oferta_cd: txt(sinPunto(cadena(acta.lugarRecepcion))),
     dias_evaluacion_cd: txt(acta.diasEvaluacion),
     requiere_garantia_laboral_cd: si(ag.requiereGarantiaLaboral),
   };
@@ -556,7 +559,7 @@ export function datosCondiciones(ctx: ContextoFase1) {
     ...comunes(ctx),
 
     normativa_general: normativas.length ? normativas.join('\n') : SIN_DATO,
-    normativa_legal_cd: complementarias.map((n) => ({ normativa_legal_cd: n })),
+    normativa_legal_cd: complementarias.map((n) => ({ normativa_legal_cd: sinPunto(n) })),
     aplica_emergencia_cd: String(ctx.expediente.numeralCausal).trim() === '4',
 
     // Anexo IV: partes del modelo de contrato
@@ -566,7 +569,7 @@ export function datosCondiciones(ctx: ContextoFase1) {
 
     fec_limite_entrega_oferta_cd: fecha(acta.fechaCierreOfertas),
     hora_limite_entrega_oferta_cd: txt(acta.horaCierreOfertas),
-    lugar_recepcion_oferta_cd: txt(acta.lugarRecepcion),
+    lugar_recepcion_oferta_cd: txt(sinPunto(cadena(acta.lugarRecepcion))),
     dias_validez_oferta_cd: txt(acta.diasValidezOferta),
 
     // Sobre único: recaudos legales

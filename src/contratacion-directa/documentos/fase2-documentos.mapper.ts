@@ -182,7 +182,7 @@ export function datosInformeDesierto(ctx: ContextoDirecta, desierto: DesiertoFas
     fec_limite_entrega_oferta_cd: fecha(acta.fechaCierreOfertas),
     fec_recepcion_oferta_cd: fecha(acta.fechaCierreOfertas),
     hora_limite_entrega_oferta_cd: txt(acta.horaCierreOfertas),
-    lugar_recepcion_oferta_cd: txt(acta.lugarRecepcion),
+    lugar_recepcion_oferta_cd: txt(sinPunto(cadena(acta.lugarRecepcion))),
     proveedores_invitados_sin_oferta_cd: ctx.participantes
       .filter((i) => !recibida(i))
       .map((i) => {
