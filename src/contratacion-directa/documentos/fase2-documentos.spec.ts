@@ -28,7 +28,7 @@ const desierto = (causal: number): DesiertoFase2Guardado => ({
   justificacion: 'No hubo ofertas válidas en el lapso.',
   informe: { numero: 'INF-1', fecha: '2026-11-25' },
   resolucion: { numero: 'RES-1', fecha: '2026-11-26' },
-  notificacion: { numero: 'NOT-1', fecha: '2026-11-27' },
+  notificacion: causal === 1 ? null : { numero: 'NOT-1', fecha: '2026-11-27' },
 });
 
 const descalificado = (n: number, evaluacion: Prisma.JsonObject) =>
@@ -87,6 +87,14 @@ describe('Documentos del desierto de la Fase 2 de Contratación Directa', () => 
     expect(uno).not.toContain('TODAS LAS OFERTAS RESULTARON');
     expect(uno).toContain('numeral 1 del Decreto');
     expect(uno).toContain('“Ninguna oferta haya sido presentada”');
+    // Con la causal 1 no hay oficio: ni el informe ni la resolución ordenan notificar.
+    expect(uno).not.toContain('TERCERO');
+    const resUno = texto(
+      'cd-f2-resolucion-desierto.docx',
+      datosResolucionDesierto(ctx, desierto(1)),
+    );
+    expect(resUno).toContain('SEGUNDO');
+    expect(resUno).not.toContain('TERCERO');
     expect(uno).not.toMatch(/V-\s*V-|\{|\}/);
 
     ctx.participantes = [
@@ -96,6 +104,7 @@ describe('Documentos del desierto de la Fase 2 de Contratación Directa', () => 
     const tres = texto('cd-f2-informe-desierto.docx', datosInformeDesierto(ctx, desierto(3)));
     expect(tres).toContain('(Proveedor 1 C.A. - RIF: J-00000001-0; Beta C.A. - RIF: J-2)');
     expect(tres).not.toContain('NO SE RECIBIÓ OFERTA ALGUNA');
+    expect(tres).toContain('TERCERO: ORDENAR la notificación');
   });
 
   it('el cargo del firmante no repite el ente que ya nombra', () => {

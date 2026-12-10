@@ -1,3 +1,4 @@
+import { porcentajeEnLetras } from '../../common/utils/numero-a-letras.util';
 import type { ContratacionDirectaInvitado } from '@prisma/client';
 import { objeto, type EvaluacionDirecta } from '../contratacion-directa.reglas';
 import type { DocumentoEmitidoFase3Directa } from '../fase3.documentos';
@@ -320,12 +321,17 @@ export function datosFase3(ctx: ContextoDirecta, documentos: DocumentoFase3Doc[]
     requiere_garantia_laboral_cd: g.requiereLaboral,
     porcentaje_fiel_cumplimiento_cd: pct(g.fiel),
     porcentaje_garantia_laboral_cd: pct(g.laboral),
+    // La retención usa el porcentaje cargado en la Fase 1, no uno fijo.
+    porcentaje_fiel_cumplimiento_letras_cd: porcentajeEnLetras(g.fiel) ?? SIN_DATO,
+    porcentaje_garantia_laboral_letras_cd: porcentajeEnLetras(g.laboral) ?? SIN_DATO,
     retencion_fiel_cumplimiento_cd: g.retencionFiel,
     retencion_garantia_laboral_cd: g.retencionLaboral,
 
     // Participantes (secciones III y IV del informe)
     es_oferente_unico_cd: oferentes.length === 1 ? [datosOferente(ctx, oferentes[0])] : false,
     es_multiples_oferentes_cd: oferentes.length > 1,
+    texto_estructuras_costos_cd:
+      calificados.length > 1 ? 'las Estructuras de Costos' : 'la Estructura de Costos',
     oferentes_evaluados_cd: oferentes.map((o, i) => ({
       ...datosOferente(ctx, o),
       separador_cd: i < oferentes.length - 1 ? '; ' : '',
@@ -359,6 +365,11 @@ export function datosFase3(ctx: ContextoDirecta, documentos: DocumentoFase3Doc[]
     // Singular o plural según cuántas ofertas se evaluaron y cuántos resultaron adjudicados.
     texto_propuestas_evaluadas_cd:
       calificados.length > 1 ? 'las propuestas evaluadas' : 'la propuesta evaluada',
+    // OBS-83: la conclusión del informe concuerda con el número de proveedores.
+    texto_propuestas_satisfacen_cd:
+      calificados.length > 1
+        ? 'las propuestas evaluadas satisfacen'
+        : 'la propuesta evaluada satisface',
     texto_ofertas_cd: calificados.length > 1 ? 'las ofertas' : 'la oferta',
     texto_adjudicatarios_deberan_cd:
       adjudicados.length > 1 ? 'Los adjudicatarios deberán' : 'El adjudicatario deberá',
@@ -416,7 +427,10 @@ export function datosOpinionFase3(ctx: ContextoDirecta, documentos: DocumentoFas
     ...datosFase3(ctx, documentos),
     ...firmas,
     justificacion_seleccion_cd: ctx.invitados.length
-      ? ctx.invitados.map((i) => `${i.razonSocial}: ${cadena(i.justificacion)}`).join('\n')
+      ? // Cada justificación cierra con su punto; la plantilla pone el de la última (MAN-33).
+        ctx.invitados
+          .map((i) => `${i.razonSocial}: ${sinPunto(cadena(i.justificacion))}`)
+          .join('.\n')
       : SIN_DATO,
   };
 }

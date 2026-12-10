@@ -41,6 +41,23 @@ describe('Formalización de Contratación Directa', () => {
       exigirContratoDirectaCompleto({ ...datos, fechaFirma: '2026-11-12' }, notificacion, []),
     ).toThrow('no puede ser anterior a la notificación (16/11/2026)');
     expect(() => exigirContratoDirectaCompleto(datos, notificacion, [])).not.toThrow();
+    // MAN-39: el lapso de garantía post-ejecución es un entero mayor que 0.
+    for (const lapso of ['0', '-5', 'sin lapso']) {
+      expect(() =>
+        exigirContratoDirectaCompleto(
+          { ...datos, variables: { lapso_minimo_garantia_post_cd: lapso } },
+          notificacion,
+          [],
+        ),
+      ).toThrow('mayor que 0');
+    }
+    expect(() =>
+      exigirContratoDirectaCompleto(
+        { ...datos, variables: { lapso_minimo_garantia_post_au_au: '180' } },
+        notificacion,
+        [],
+      ),
+    ).not.toThrow();
     // MAN-37: suscripción hasta el límite de firma; consulta SNC entre notificación y firma.
     const limite = fechaDirecta('2026-11-26');
     expect(() =>
@@ -187,6 +204,32 @@ describe('Formalización de Contratación Directa', () => {
     expect(plano).toContain('referencia inequívoca a este Contrato N° CONT-CD-01');
     expect(plano).not.toContain('este Contrato N° CD-2026-001');
   });
+
+  it('la cláusula de plazo lleva el tipo de días del plazo adjudicado', () => {
+    const { CLAUSULAS_GENERICAS_SEED } = jest.requireActual<{
+      CLAUSULAS_GENERICAS_SEED: Array<{ titulo: string; cuerpo: string }>;
+    }>('../../prisma/data/clausulas-genericas.data');
+    const plazo = CLAUSULAS_GENERICAS_SEED.find((c) => c.cuerpo.includes('(hábiles/continuos)'))!;
+    const documento = crearContratoDirectaDocx(
+      contextoDirecta(),
+      {
+        ...tokensContratoDirecta({}, datos),
+        plazo_ejecucion_dias_au_au: '15',
+        tipo_plazo_cd: 'hábiles',
+        // El front guarda el evento con sufijo _cd; la cláusula genérica lo marca _au_au (N7).
+        evento_inicio_plazo_cd: 'la suscripción del Acta de Inicio correspondiente',
+      },
+      [{ titulo: plazo.titulo, cuerpoHtml: `<p>${plazo.cuerpo}</p>` }],
+      condicionesDe(null),
+    );
+    const plano = new PizZip(documento)
+      .file('word/document.xml')
+      ?.asText()
+      .replace(/<[^>]+>/g, '');
+    expect(plano).toContain('un plazo de: 15 días hábiles.');
+    expect(plano).toContain('a partir de la suscripción del Acta de Inicio correspondiente');
+    expect(plano).not.toMatch(/hábiles\/continuos|\[EVENTO/);
+  });
 });
 
 describe('Contratación Directa — causal del decaimiento', () => {
@@ -199,5 +242,19 @@ describe('Contratación Directa — causal del decaimiento', () => {
     );
     expect(textoCausalDecaimiento('RECHAZO EXPRESO')).toMatch(/^la manifestación expresa/);
     expect(textoCausalDecaimiento(null)).toBeNull();
+  });
+});
+
+describe('Variables del contrato de CD con sufijo _cd o _au_au', () => {
+  it('el evento guardado como _cd satisface la píldora _au_au de la cláusula (N7)', () => {
+    const clausula = {
+      titulo: 'PLAZO',
+      cuerpoHtml:
+        '<p>Desde <span class="contract-pill" data-token-id="evento_inicio_plazo_au_au">[EVENTO INICIO PLAZO]</span></p>',
+    };
+    expect(variablesContratoDirecta([clausula], {})).toContain('evento_inicio_plazo_au_au');
+    expect(
+      variablesContratoDirecta([clausula], { evento_inicio_plazo_cd: 'la firma del contrato' }),
+    ).not.toContain('evento_inicio_plazo_au_au');
   });
 });

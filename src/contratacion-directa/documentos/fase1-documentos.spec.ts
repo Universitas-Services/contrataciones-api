@@ -152,6 +152,15 @@ describe('Documentos de la Fase 1 de Contratación Directa', () => {
       expect(cond).toMatch(/constitución será mediante fianza(?: o retención)?, bajo/);
     });
 
+    it('las retenciones usan el porcentaje de la Fase 1, no uno fijo', () => {
+      const ctx = contextoFase1('obras');
+      ctx.modulos['aspectos-generales']!.datos.porcentajeGarantiaLaboral = 7;
+      const cond = texto('cd-condiciones.docx', datosCondiciones(ctx));
+      expect(cond).toContain('retención del veinte por ciento (20%)');
+      expect(cond).toContain('retención del siete por ciento (7%)');
+      expect(cond).not.toMatch(/diez por ciento \(10%\)|cinco por ciento \(05%\)/);
+    });
+
     it('reconoce los criterios por el id del frontend y no por el nombre de un personalizado', () => {
       const ctx = contextoFase1();
       ctx.modulos['calificacion-legal']!.datos.criterios = [

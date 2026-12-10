@@ -1,3 +1,4 @@
+import { porcentajeEnLetras } from '../../common/utils/numero-a-letras.util';
 import type { DecaimientoFase4, TipoDocumento } from '@prisma/client';
 import { textoCausalDecaimiento } from '../../formalizacion-fase4/dto/decaimiento.dto';
 import type { DictamenDirectaDto } from '../fase3.dto';
@@ -125,6 +126,9 @@ function comunesFase4(ctx: ContextoDirecta) {
     requiere_garantia_laboral_cd: g.requiereLaboral,
     porcentaje_fiel_cumplimiento_cd: pct(g.fiel),
     porcentaje_garantia_laboral_cd: pct(g.laboral),
+    // La retención usa el porcentaje cargado en la Fase 1, no uno fijo.
+    porcentaje_fiel_cumplimiento_letras_cd: porcentajeEnLetras(g.fiel) ?? SIN_DATO,
+    porcentaje_garantia_laboral_letras_cd: porcentajeEnLetras(g.laboral) ?? SIN_DATO,
     retencion_fiel_cumplimiento_cd: g.retencionFiel,
     retencion_garantia_laboral_cd: g.retencionLaboral,
     aplica_crs_cd: ctx.aplicaCrs,

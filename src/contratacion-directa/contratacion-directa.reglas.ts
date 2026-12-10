@@ -357,7 +357,8 @@ export async function validarModulo(
       const cierre = fecha(datos, 'fechaCierreOfertas');
       // Un mensaje por regla, con el campo que la incumple.
       const reglas: [boolean, string][] = [
-        [acta <= autorizacion, 'fechaActa debe ser posterior a la fecha del Punto de Cuenta'],
+        // Desde el mismo día del Punto de Cuenta, nunca antes (Mariana, 09/12).
+        [acta < autorizacion, 'fechaActa no puede ser anterior a la fecha del Punto de Cuenta'],
         [
           fecha(datos, 'fechaVerificacionRnc') > acta,
           'fechaVerificacionRnc no puede ser posterior a fechaActa',
@@ -474,4 +475,47 @@ export function esExclusividad(expediente: ExpedienteDirecta) {
     expediente.numeralCausalProcedenciaCd === '2' ||
     /exclusividad|proveedor único|patentes?/i.test(expediente.causalProcedenciaCd ?? '')
   );
+}
+
+/** Fecha y hora de cierre de la recepción de ofertas que fijó el Acta de Inicio. */
+export interface CierreRecepcion {
+  fecha: string;
+  hora: string | null;
+}
+
+export function cierreRecepcion(logistica: DatosDirecta): CierreRecepcion | null {
+  const { fechaCierreOfertas: dia, horaCierreOfertas: horaCierre } = logistica;
+  if (typeof dia !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dia)) return null;
+  const valida = typeof horaCierre === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(horaCierre);
+  return { fecha: dia, hora: valida ? horaCierre : null };
+}
+
+/** Pasó la fecha y hora de cierre en Caracas. Sin hora, vence al terminar el día. */
+export function recepcionVencida(cierre: CierreRecepcion | null, ahora = new Date()) {
+  if (!cierre) return true;
+  const enCaracas = new Date(ahora.getTime() - 4 * 3_600_000).toISOString().slice(0, 16);
+  return enCaracas > `${cierre.fecha}T${cierre.hora ?? '23:59'}`;
+}
+
+/**
+ * Desierto por la causal 1 (nadie presentó oferta): solo después de vencer la recepción, y
+ * el informe y la resolución no pueden fecharse antes de ese vencimiento (MAN-41, Mariana 09/12).
+ */
+export function exigirDesiertoTrasRecepcion(
+  cierre: CierreRecepcion | null,
+  fechas: { informe: string; resolucion: string },
+  ahora = new Date(),
+) {
+  if (!cierre) return;
+  const vence = `${cierre.fecha.split('-').reverse().join('/')}${cierre.hora ? ` ${cierre.hora}` : ''}`;
+  if (!recepcionVencida(cierre, ahora)) {
+    throw new BadRequestException(
+      `El lapso de recepción de ofertas vence el ${vence}: antes no procede declarar desierto por la causal 1.`,
+    );
+  }
+  if (fechas.informe < cierre.fecha || fechas.resolucion < cierre.fecha) {
+    throw new BadRequestException(
+      `La fecha del informe y la de la resolución no pueden ser anteriores al vencimiento de la recepción de ofertas (${vence}).`,
+    );
+  }
 }

@@ -1,6 +1,31 @@
 import { BadRequestException } from '@nestjs/common';
 import type { DocumentoFase3DirectaDto, TipoDocumentoFase3Directa } from './fase3.dto';
 
+/** Lo último que se escribió en un documento de la Fase 3 (OBS-56). */
+export interface UltimosDatosDocumento {
+  numero: string;
+  fecha: string;
+  datos?: DocumentoFase3DirectaDto;
+}
+
+/**
+ * Lo escrito en los documentos emitidos, por tipo (y por adjudicado en las notificaciones),
+ * para precargar el formulario cuando un cambio de dictamen obliga a emitirlos de nuevo.
+ */
+export function ultimosDatosDe(
+  documentos: Pick<
+    DocumentoEmitidoFase3Directa,
+    'tipo' | 'evaluacionId' | 'numero' | 'fecha' | 'datos'
+  >[],
+): Record<string, UltimosDatosDocumento> {
+  return Object.fromEntries(
+    documentos.map((d) => [
+      d.evaluacionId ? `${d.tipo}:${d.evaluacionId}` : d.tipo,
+      { numero: d.numero, fecha: d.fecha, ...(d.datos && { datos: d.datos }) },
+    ]),
+  );
+}
+
 export interface SeccionDocumentoDirecta {
   titulo: string;
   lineas: string[];

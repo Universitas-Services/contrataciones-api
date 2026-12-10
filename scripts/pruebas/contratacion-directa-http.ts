@@ -322,12 +322,19 @@ async function preparar(
   return { id, cd, f4, invitados };
 }
 
-async function evaluar(cd: string, invitado: Invitado, monto: number, verificarCompuerta = false) {
+async function evaluar(
+  cd: string,
+  invitado: Invitado,
+  monto: number,
+  verificarCompuerta = false,
+  yaRecibidoConLegal = false,
+) {
   const ruta = `${cd}/fase-2/invitados/${invitado.id}`;
-  await http('PUT', `${ruta}/recepcion`, recepcionDirecta(monto));
+  if (!yaRecibidoConLegal) await http('PUT', `${ruta}/recepcion`, recepcionDirecta(monto));
   if (verificarCompuerta)
     await http('PUT', `${ruta}/evaluacion/TECNICA`, dictamenesDirecta.TECNICA, 409);
   for (const [etapa, datos] of Object.entries(dictamenesDirecta)) {
+    if (yaRecibidoConLegal && etapa === 'LEGAL') continue;
     await http('PUT', `${ruta}/evaluacion/${etapa}`, datos);
   }
 }
@@ -391,7 +398,10 @@ async function verificarDesiertosFase2(unidadId: string, pdf: Uint8Array<ArrayBu
         'Motivación de la declaratoria redactada para una prueba sin efectos administrativos.',
       informe: { numero: `INF-D2-${causal}-${marca}`, fecha: '2026-11-12' },
       resolucion: { numero: `RES-D2-${causal}-${marca}`, fecha: '2026-11-13' },
-      notificacion: { numero: `NOT-D2-${causal}-${marca}`, fecha: '2026-11-14' },
+      // Con la causal 1 no hay oficio (Mariana, 09/12): el front no manda sus datos.
+      ...(causal !== 1 && {
+        notificacion: { numero: `NOT-D2-${causal}-${marca}`, fecha: '2026-11-14' },
+      }),
     };
     await http('POST', `${cd}/fase-2/desierto`, { ...emision, causal: causal === 1 ? 2 : 1 }, 409);
     await http(
@@ -403,17 +413,29 @@ async function verificarDesiertosFase2(unidadId: string, pdf: Uint8Array<ArrayBu
       },
       400,
     );
+    if (causal === 1) {
+      // El informe no puede fecharse antes de vencer la recepción (10/11) (MAN-41).
+      await http(
+        'POST',
+        `${cd}/fase-2/desierto`,
+        { ...emision, informe: { ...emision.informe, fecha: '2026-11-09' } },
+        400,
+      );
+      const estado = await http<{ recepcionVencida: boolean }>('GET', `${cd}/fase-2`);
+      assert.equal(estado.recepcionVencida, true);
+    }
     const desierto = await http<Evaluacion>('POST', `${cd}/fase-2/desierto`, emision);
     assert.equal(desierto.cerrada, true);
     assert.equal(desierto.desierto?.causal, causal);
-    // Un oficio por destinatario: todos los invitados con la causal 1; si no, quienes ofertaron.
-    const destinatarios = causal === 2 ? 1 : invitados.length;
+    // Un oficio por destinatario: ninguno con la causal 1; quienes ofertaron con la 2;
+    // todos los invitados si con la 3 nadie ofertó.
+    const destinatarios = causal === 1 ? 0 : causal === 2 ? 1 : invitados.length;
     const oficios = desierto.documentos.filter((d) => d.tipo === tipos[2]);
     assert.equal(oficios.length, destinatarios, `Causal ${causal}: un oficio por destinatario`);
     assert.equal(new Set(oficios.map((d) => d.invitadoId)).size, destinatarios);
     assert.deepEqual(
       [...new Set(desierto.documentos.map((d) => d.tipo))].sort(),
-      [...tipos].sort(),
+      (causal === 1 ? tipos.slice(0, 2) : tipos).sort(),
     );
     for (const d of desierto.documentos) {
       const word = await http<Buffer>('GET', `${cd}/documentos/${d.id}`);
@@ -479,6 +501,120 @@ async function verificarDesiertoFase3(unidadId: string, pdf: Uint8Array<ArrayBuf
   await http('PATCH', `/expedientes/${id}/revertir-desierto`, undefined, 409);
 }
 
+/** Texto plano de un Word, un párrafo por línea. */
+function textoWord(buffer: Buffer) {
+  return new PizZip(buffer)
+    .file('word/document.xml')!
+    .asText()
+    .replace(/<\/w:p>/g, '\n')
+    .replace(/<[^>]+>/g, '');
+}
+
+/** Adjudicación parcial con opinión NO FAVORABLE de la Comisión, hasta el contrato y el cierre. */
+async function verificarParcialNoFavorable(unidadId: string, pdf: Uint8Array<ArrayBuffer>) {
+  const { id, cd, f4, invitados } = await preparar(unidadId, pdf, 'PNF');
+  for (const [indice, invitado] of invitados.entries())
+    await evaluar(cd, invitado, 900 + indice * 10);
+  await http('POST', `${cd}/fase-2/cerrar`);
+  // Con Comisión asignada, la resolución exige antes su opinión.
+  const { enteId } = await prisma.expedienteContratacion.findUniqueOrThrow({ where: { id } });
+  const comision = await prisma.comisionContrataciones.findFirstOrThrow({
+    where: { enteId, deletedAt: null },
+  });
+  await prisma.expedienteContratacion.update({ where: { id }, data: { comisionId: comision.id } });
+  const estado = await http<Adjudicacion & { items: { id: string }[] }>(
+    'PUT',
+    `${cd}/fase-3/caracter`,
+    { caracter: 'PARCIAL' },
+  );
+  const [primero, segundo] = estado.oferentes.map((o) => o.evaluacionId);
+  await http('PUT', `${cd}/fase-3/dictamenes/${primero}`, {
+    adjudicado: true,
+    itemIds: [estado.items[0].id],
+    montoBs: 900,
+    plazoDias: 20,
+    plazoTipo: 'CONTINUOS',
+    manoObraBs: 100,
+    cumplimientoTecnico: 'Cumple la ficha técnica',
+    capacidadOperativa: 'Existencias y despacho comprobados',
+    rnc: 'HABILITADO',
+  });
+  await http('PUT', `${cd}/fase-3/dictamenes/${segundo}`, {
+    adjudicado: false,
+    causaNoAdjudicacion: 'Su renglón quedó asignado a la oferta de menor precio.',
+  });
+  await http('POST', `${cd}/fase-3/documentos/informe`, {
+    numero: `INF-PNF-${marca}`,
+    fecha: '2026-11-12',
+    analisisPrecios: 'Precio comparado con el estudio de mercado',
+    justificacionEmergencia: 'Una unidad indispensable para atender la necesidad documentada',
+  });
+  await http('POST', `${cd}/fase-3/documentos/remision`, {
+    numero: `MEM-PNF-${marca}`,
+    fecha: '2026-11-12',
+  });
+  await http('POST', `${cd}/fase-3/documentos/opinion`, {
+    numero: `OP-PNF-${marca}`,
+    fecha: '2026-11-13',
+    sentido: 'NO_FAVORABLE',
+    motivacion: 'El margen de utilidad supera lo observado en el estudio de mercado',
+  });
+  await http('POST', `${cd}/fase-3/documentos/resolucion`, {
+    numero: `RES-PNF-${marca}`,
+    fecha: '2026-11-13',
+    motivacion: 'La urgencia de la necesidad justifica adjudicar pese a la opinión',
+    justificacionApartamiento: 'La urgencia de la necesidad justifica adjudicar pese a la opinión',
+    fechaNotificacion: '2026-11-14',
+  });
+  const notificado = await http<Adjudicacion>('POST', `${cd}/fase-3/documentos/notificacion`, {
+    numero: `NOT-PNF-${marca}`,
+    fecha: '2026-11-14',
+    evaluacionId: primero,
+  });
+  const esperado: Record<string, string[]> = {
+    informe: ['INFORME N°: INF-PNF-', 'ADJUDICACIÓN PARCIAL'],
+    // Dictamen, CONSIDERANDO y redacción parcial van según el documento funcional (Mariana).
+    opinion: ['ACTA N°: OP-PNF-', 'OPINIÓN NO FAVORABLE', '(UCAU), esta Comisión'],
+    resolucion: ['Opinión Técnica No Favorable N° OP-PNF-'],
+  };
+  for (const doc of notificado.documentos) {
+    const word = await http<Buffer>('GET', `${cd}/fase-3/documentos/${doc.id}/download`);
+    plantillaLlena(word, `parcial NO FAVORABLE ${doc.tipo}`);
+    const texto = textoWord(word);
+    for (const frase of esperado[doc.tipo] ?? [])
+      assert(texto.includes(frase), `${doc.tipo}: falta «${frase}»`);
+  }
+  await http(
+    'POST',
+    `${cd}/fase-3/notificaciones/${primero}/acuse`,
+    archivo(pdf, { fecha: '2026-11-16' }),
+  );
+  await http('POST', `${cd}/fase-3/cerrar`);
+  const ruta = `${f4}/contratos/${primero}`;
+  const precarga = await http<Contrato>('GET', ruta);
+  const datosDirecta = {
+    numeroContrato: `CONT-PNF-${marca}`,
+    fechaFirma: '2026-11-18',
+    rncHabilitado: true,
+    fechaConsultaRnc: '2026-11-18',
+    nombreRepresentante: 'Representante ficticio',
+    cedulaRepresentante: 'V-12345678',
+    cargoRepresentante: 'Representante legal',
+    registroMercantil: 'Registro, tomo y folio de prueba',
+  };
+  const contrato = await http<Contrato>('POST', `${ruta}/generar`, {
+    clauses: precarga.clauses,
+    datosDirecta,
+  });
+  const word = await http<Buffer>('GET', `${f4}/documentos/${contrato.documentoId}/download`);
+  plantillaLlena(word, 'CONTRATO parcial');
+  const contratoTexto = textoWord(word);
+  assert(!/\[[A-ZÁÉÍÓÚÑ ]{6,}\]/.test(contratoTexto), 'Contrato con corchetes sin resolver');
+  await http('POST', `${f4}/cerrar`);
+  const cerrado = await prisma.expedienteContratacion.findUniqueOrThrow({ where: { id } });
+  assert.equal(cerrado.estatusProceso, 'CERRADO');
+}
+
 async function main() {
   const sesion = await http<{ access_token: string; user: { ente: { id: string } } }>(
     'POST',
@@ -527,18 +663,16 @@ async function main() {
   );
   assert.equal(ficha.data.unidadContratante?.id, unidad.id);
   await http('GET', `/unidad-contratante/${unidad.id}`);
-  // Un RNC vencido antes de la recepción de la oferta no califica.
+  // Un RNC vencido antes de la recepción de la oferta se guarda: el front solo avisa.
   const rutaPrimero = `${cd}/fase-2/invitados/${invitados[0].id}`;
   await http('PUT', `${rutaPrimero}/recepcion`, recepcionDirecta(980));
-  await http(
-    'PUT',
-    `${rutaPrimero}/evaluacion/LEGAL`,
-    { ...dictamenesDirecta.LEGAL, fechaVigenciaRnc: '2026-11-01' },
-    400,
-  );
-  for (const [indice, invitado] of invitados.slice(0, 2).entries()) {
-    await evaluar(cd, invitado, indice ? 900 : 980, true);
-  }
+  await http('PUT', `${rutaPrimero}/evaluacion/LEGAL`, {
+    ...dictamenesDirecta.LEGAL,
+    fechaVigenciaRnc: '2026-11-01',
+  });
+  // El primero ya tiene recepción y dictamen legal (con el RNC vencido).
+  await evaluar(cd, invitados[0], 980, false, true);
+  await evaluar(cd, invitados[1], 900, true);
   // Mientras el tercero no esté evaluado, nadie tiene prelación (OBS-16).
   const sinPrelacion = await http<{ invitados: Invitado[] }>('GET', `${cd}/fase-2`);
   assert(
@@ -665,6 +799,8 @@ async function main() {
     Buffer.from(pdf),
   );
   await http('POST', `${cd}/fase-3/cerrar`);
+  // Sin contrato generado no se puede cerrar el procedimiento.
+  await http('POST', `${f4}/cerrar`, undefined, 400);
 
   async function contratoDe(
     evaluacion: string,
@@ -720,6 +856,8 @@ async function main() {
   assert(adjudicado?.renglones?.length, 'Renglones adjudicados en la Fase 3');
   await http('POST', `${f4}/decaimientos`, { infractorEvaluacionId: primero });
   const ciclo = `${f4}/decaimientos/activo`;
+  // Con un decaimiento en curso tampoco.
+  await http('POST', `${f4}/cerrar`, undefined, 400);
   await http('PATCH', `${ciclo}/decision`, { decision: 'SUBSIGUIENTE' });
   const certificado = {
     fechaNotificacionAdjudicacionIncumplidor: '2026-11-16',
@@ -810,9 +948,20 @@ async function main() {
     trasDecaimiento.oferentes.find((o) => o.evaluacionId === evaluacion)?.decaimiento;
   assert.equal(decaimientoDe(primero)?.decaido, true);
   assert.equal(decaimientoDe(segundo)?.readjudicado, true);
+  // Cierre manual: el expediente pasa a CERRADO y la Fase 4 queda sellada.
+  const antesDeCerrar = await http<
+    Formalizacion & { gates: { puedeCerrarProcedimiento: boolean } }
+  >('GET', f4);
+  assert.equal(antesDeCerrar.gates.puedeCerrarProcedimiento, true);
+  await http('POST', `${f4}/cerrar`);
+  const sellado = await prisma.expedienteContratacion.findUniqueOrThrow({ where: { id } });
+  assert.equal(sellado.estatusProceso, 'CERRADO');
+  await http('POST', `${f4}/cerrar`, undefined, 409);
+  await http('POST', `${f4}/decaimientos`, { infractorEvaluacionId: segundo }, 409);
 
   await verificarDesiertosFase2(unidad.id, pdf);
   await verificarDesiertoFase3(unidad.id, pdf);
+  await verificarParcialNoFavorable(unidad.id, pdf);
 
   console.log(
     `Contratación Directa · ${pasos} llamadas HTTP verificadas, incluidos ZIP, prelación, acuses, RNC, readjudicación y cierres desiertos en las fases 2 y 3.`,

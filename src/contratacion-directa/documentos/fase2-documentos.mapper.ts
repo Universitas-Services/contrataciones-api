@@ -43,7 +43,8 @@ export interface DesiertoFase2Guardado {
   justificacion: string;
   informe: { numero: string; fecha: string };
   resolucion: { numero: string; fecha: string };
-  notificacion: { numero: string; fecha: string };
+  /** Sin oficio con la causal 1: nadie presentó oferta (Mariana, 09/12). */
+  notificacion: { numero: string; fecha: string } | null;
 }
 
 const porcentaje = (valor: unknown) => bs(Number(valor));
@@ -162,7 +163,7 @@ function comunesDesierto(ctx: ContextoDirecta, desierto: DesiertoFase2Guardado) 
     num_informe_desierto_cd: txt(desierto.informe.numero),
     fec_informe_desierto_cd: fecha(desierto.informe.fecha),
     num_resolucion_desierto_fase2_cd: txt(desierto.resolucion.numero),
-    num_notificacion_desierto_fase2_cd: txt(desierto.notificacion.numero),
+    num_notificacion_desierto_fase2_cd: txt(desierto.notificacion?.numero),
   };
 }
 
@@ -181,7 +182,7 @@ export function datosInformeDesierto(ctx: ContextoDirecta, desierto: DesiertoFas
     fec_limite_entrega_oferta_cd: fecha(acta.fechaCierreOfertas),
     fec_recepcion_oferta_cd: fecha(acta.fechaCierreOfertas),
     hora_limite_entrega_oferta_cd: txt(acta.horaCierreOfertas),
-    lugar_recepcion_oferta_cd: txt(acta.lugarRecepcion),
+    lugar_recepcion_oferta_cd: txt(sinPunto(cadena(acta.lugarRecepcion))),
     proveedores_invitados_sin_oferta_cd: ctx.participantes
       .filter((i) => !recibida(i))
       .map((i) => {
@@ -236,7 +237,7 @@ export function datosNotificacionDesierto(
   return {
     ...comunesDesierto(ctx, desierto),
     fec_resolucion_desierto_fase2_cd: fecha(desierto.resolucion.fecha),
-    fec_notificacion_desierto_fase2_cd: fecha(desierto.notificacion.fecha),
+    fec_notificacion_desierto_fase2_cd: fecha(desierto.notificacion?.fecha),
     representante_proveedor_sugerido_cd: txt(invitado.representante),
     nombre_proveedor_sugerido_cd: txt(invitado.razonSocial),
     rif_proveedor_sugerido_cd: txt(invitado.rif),

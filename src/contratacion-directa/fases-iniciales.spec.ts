@@ -104,6 +104,28 @@ describe('Contratación Directa — reglas de las fases iniciales', () => {
     ).rejects.toThrow('contenido activo');
   });
 
+  it('el Acta puede ser del mismo día del Punto de Cuenta, nunca antes', async () => {
+    const previas = { 'actividades-previas': { datos: { fechaPuntoCuenta: '2026-11-03' } } };
+    const validar = (fechaActa: string) =>
+      validarModulo(tx, modelo(1000), previas as never, 'acta-inicio-invitacion', {
+        fechaActa,
+        fechaVerificacionRnc: fechaActa,
+        inicioAclaratorias: '2026-11-05',
+        finAclaratorias: '2026-11-06',
+        fechaLimiteModificaciones: '2026-11-07',
+        fechaCierreOfertas: '2026-11-10',
+        horaCierreOfertas: '16:00',
+        funcionario: 'Responsable de compras',
+        lugarRecepcion: 'Oficina de Compras',
+        diasValidezOferta: 60,
+        diasEvaluacion: 10,
+      });
+    await expect(validar('2026-11-03')).resolves.toBeUndefined();
+    await expect(validar('2026-11-02')).rejects.toThrow(
+      'no puede ser anterior a la fecha del Punto',
+    );
+  });
+
   it('acota el token de subida a la ruta multipart y a su método', () => {
     const ruta = '/contratacion-directa/expedientes/:expedienteId';
     expect(tokenPermitido('subida', 'POST', `${ruta}/fase-1/archivos`)).toBe(true);

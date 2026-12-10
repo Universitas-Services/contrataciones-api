@@ -118,12 +118,17 @@ export function tokensContratoDirecta(
 const PILDORA_NUM_CONTRATO =
   '<span class="contract-pill" data-token-id="num_contrato_cd">[NÚMERO OFICIAL DEL CONTRATO CD]</span>';
 
+const PILDORA_TIPO_PLAZO =
+  '<span class="contract-pill" data-token-id="tipo_plazo_cd">[TIPO DE DÍAS DEL PLAZO CD]</span>';
+
 /**
- * La cláusula genérica de ejecución dice "este Contrato N° {código del procedimiento}":
- * en el contrato de CD esa referencia es el número del contrato (OBS-66).
+ * Ajustes de las cláusulas genéricas al contrato de CD, también en los modelos ya guardados:
+ * - "este Contrato N° {código del procedimiento}" cita el número del contrato (OBS-66);
+ * - "días (hábiles/continuos)" lleva el tipo de días del plazo adjudicado.
  */
 export function numeroDeContratoEnClausula(html: string): string {
   return corchetesAPildoras(html)
+    .replace(/días\s*\(hábiles\/continuos\)/gi, `días ${PILDORA_TIPO_PLAZO}`)
     .replace(
       /(Contrato\s+N[°º]\s*)<span\b[^>]*data-token-id=["'](?:cod_)?nomenclatura_proceso_(?:au_au|cd)["'][^>]*>[\s\S]*?<\/span>/gi,
       `$1${PILDORA_NUM_CONTRATO}`,
@@ -132,6 +137,26 @@ export function numeroDeContratoEnClausula(html: string): string {
       /(Contrato\s+N[°º]\s*)\{cod_nomenclatura_proceso_(?:au_au|cd)\}/gi,
       `$1${PILDORA_NUM_CONTRATO}`,
     );
+}
+
+/**
+ * El front de CD guarda algunas variables con sufijo `_cd` (evento_inicio_plazo_cd) y las
+ * cláusulas genéricas las marcan con `_au_au`: son el mismo dato y se completan entre sí (N7).
+ */
+export function tokensConAliasDirecta(
+  tokens: Record<string, string | null>,
+): Record<string, string | null> {
+  const completos = { ...tokens };
+  for (const [id, valor] of Object.entries(tokens)) {
+    if (!valor?.trim()) continue;
+    const par = id.endsWith('_cd')
+      ? id.replace(/_cd$/, '_au_au')
+      : id.endsWith('_au_au')
+        ? id.replace(/_au_au$/, '_cd')
+        : null;
+    if (par && !completos[par]?.trim()) completos[par] = valor;
+  }
+  return completos;
 }
 
 export function variablesContratoDirecta(
@@ -150,8 +175,9 @@ export function variablesContratoDirecta(
     'cargo_rep_legal_adjudicado_cd',
     'datos_registro_mercantil_adjudicado_cd',
   ]);
+  const completos = tokensConAliasDirecta(tokens);
   return [...new Set(clauses.flatMap((c) => extraerTokenIds(c.cuerpoHtml ?? '')))].filter(
-    (id) => !tokens[id]?.trim() && !identificacion.has(id),
+    (id) => !completos[id]?.trim() && !identificacion.has(id),
   );
 }
 
@@ -200,6 +226,15 @@ export function exigirContratoDirectaCompleto(
   }
   if (faltantes.length)
     throw new BadRequestException(`Complete las variables del contrato: ${faltantes.join(', ')}.`);
+  // MAN-39: la garantía post-ejecución exige un lapso mayor que 0 (Arts. 116.5 y 149 LCP).
+  for (const id of ['lapso_minimo_garantia_post_cd', 'lapso_minimo_garantia_post_au_au']) {
+    const valor = datos.variables?.[id]?.trim();
+    if (valor && !(Number.parseInt(valor, 10) > 0)) {
+      throw new BadRequestException(
+        'El lapso mínimo de la garantía post-ejecución debe ser un número entero mayor que 0.',
+      );
+    }
+  }
 }
 
 export function reservasDirectaParcial(

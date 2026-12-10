@@ -50,6 +50,13 @@ const ESTATUS_POR_ADJUDICACION = new Set<EstatusProceso>([
   'CONTRATADO',
 ]);
 
+/** Adjudicado vigente con su contrato generado: lo que permite cerrar el procedimiento en CD. */
+function tieneContratoActivo(o: Pick<OferenteFase4, 'estatus' | 'contrato'>) {
+  return (
+    o.estatus === 'ADJUDICADO' && o.contrato?.estado === 'GENERADO' && !!o.contrato.documentoId
+  );
+}
+
 /** Número decimal o null, sin arrastrar el `Decimal` de Prisma a la respuesta. */
 function num(valor: unknown): number | null {
   return valor == null ? null : Number(valor);
@@ -99,13 +106,44 @@ export class FormalizacionFase4Service {
     return { ...expediente, esDirecta };
   }
 
-  /** Tras el cierre por desierto el expediente no admite más escrituras. */
-  assertNoSellado(expediente: { selladoFase4At: Date | null }) {
+  /** Tras el cierre (por desierto o manual en CD) el expediente no admite más escrituras. */
+  assertNoSellado(expediente: { selladoFase4At: Date | null; estatusProceso?: EstatusProceso }) {
     if (expediente.selladoFase4At) {
       throw new ConflictException(
-        'Expediente sellado: la Fase 4 se cerró por declaratoria de desierto.',
+        expediente.estatusProceso === 'CERRADO'
+          ? 'Expediente cerrado: el procedimiento ya pasó a ejecución.'
+          : 'Expediente sellado: la Fase 4 se cerró por declaratoria de desierto.',
       );
     }
+  }
+
+  /**
+   * Contratación Directa: el usuario cierra el procedimiento cuando considera que pasó a
+   * ejecución. Exige al menos un contrato generado de un adjudicado vigente y ningún
+   * decaimiento en curso; el expediente queda CERRADO y sellado (Mariana, 09/12).
+   */
+  async cerrarProcedimiento(expedienteId: string, user: UsuarioActual) {
+    const expediente = await this.cargarExpediente(expedienteId, user);
+    if (!expediente.esDirecta) {
+      throw new BadRequestException(
+        'El cierre manual del procedimiento aplica solo a Contratación Directa.',
+      );
+    }
+    this.assertNoSellado(expediente);
+    const estado = await this.getEstado(expedienteId, user);
+    const motivo = !estado.gates.faseHabilitada
+      ? 'La Fase 4 no está habilitada para este expediente.'
+      : estado.cicloActivo
+        ? 'Hay un decaimiento en curso: ciérrelo antes de cerrar el procedimiento.'
+        : !estado.oferentes.some(tieneContratoActivo)
+          ? 'Para cerrar el procedimiento debe haber al menos un contrato generado y activo.'
+          : null;
+    if (motivo) throw new BadRequestException(motivo);
+    await this.prisma.expedienteContratacion.update({
+      where: { id: expedienteId },
+      data: { estatusProceso: 'CERRADO', selladoFase4At: new Date(), updatedBy: user.id },
+    });
+    return this.getEstado(expedienteId, user);
   }
 
   private listarCalificados(expedienteId: string) {
@@ -359,6 +397,13 @@ export class FormalizacionFase4Service {
         decaimientoHabilitado: faseHabilitada && !sellado,
         contratosBloqueados: !!cicloActivo && caracter === 'TOTAL',
         puedeDeclararDecaimiento: faseHabilitada && !sellado && !cicloActivo && hayAdjudicados,
+        // Solo CD: el botón «Cerrar procedimiento» (ver cerrarProcedimiento).
+        puedeCerrarProcedimiento:
+          expediente.esDirecta &&
+          faseHabilitada &&
+          !sellado &&
+          !cicloActivo &&
+          oferentes.some(tieneContratoActivo),
       },
       oferentes,
       cicloActivo: cicloActivo

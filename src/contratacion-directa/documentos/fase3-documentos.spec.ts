@@ -195,6 +195,12 @@ describe('Documentos de la Fase 3 de Contratación Directa', () => {
     );
     expect(t).not.toContain('pluralidad de oferentes');
     expect(t).not.toContain('Segunda Opción');
+    // OBS-83: la conclusión concuerda con un solo proveedor.
+    expect(t).toContain('concluye que la propuesta evaluada satisface los requerimientos');
+    expect(t).toContain('análisis exhaustivo de la Estructura de Costos');
+    expect(generar(total(), 'informe')).toContain(
+      'concluye que las propuestas evaluadas satisfacen los requerimientos',
+    );
     const r = generar(ctx, 'resolucion');
     expect(r).not.toContain('ORDEN DE PRELACIÓN');
     expect(r).toContain('SEGUNDO: EXIGIR EL COMPROMISO');
@@ -270,5 +276,24 @@ describe('Documentos de la Fase 3 de Contratación Directa', () => {
     expect(t).toContain('por un monto total de: Bs. 3.300,00');
     expect(t).toContain('Por el 20%, equivalente a SEISCIENTOS SESENTA Bolívares (Bs. 660,00)');
     sinFaltantes(t);
+  });
+  it('la opinión cierra el paréntesis y lleva número y fecha en el encabezado (N1, N2)', () => {
+    const t = generar(total(), 'opinion');
+    expect(t).toContain('(UCAU), esta Comisión');
+    expect(t).toContain('ACTA N°: OP-3');
+    expect(t).toMatch(/FECHA: \S/);
+    const informe = generar(total(), 'informe');
+    expect(informe).toContain('INFORME N°: INF-3');
+    expect(informe).toMatch(/FECHA: \S/);
+  });
+
+  it('el informe 3.1 une el análisis de costos en un párrafo y concuerda en número (N6)', () => {
+    const t = generar(total(), 'informe');
+    expect(t).toMatch(
+      /Gastos Administrativos \(Ofertó: [^)]*% – Dictamen: [^)]*\) y Margen de Utilidad \(Ofertó: [^)]*% – Dictamen: [^)]*\)\./,
+    );
+    expect(t).not.toMatch(/^- Dictamen:/m);
+    expect(t).not.toContain('la(s) Estructura(s)');
+    expect(t).toContain('análisis exhaustivo de las Estructuras de Costos');
   });
 });

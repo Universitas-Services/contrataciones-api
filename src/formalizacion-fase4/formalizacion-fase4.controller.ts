@@ -205,6 +205,20 @@ export class FormalizacionFase4Controller {
     return this.decaimiento.registrarAcuseSubsiguiente(expedienteId, dto.fecha, archivo, user);
   }
 
+  @Post('cerrar')
+  @Roles('ADMIN_ENTE', 'EJECUTOR')
+  @ApiOperation({
+    summary: 'Contratación Directa — cerrar el procedimiento (pasa a ejecución)',
+    description:
+      'Deja el expediente CERRADO y sellado. Exige al menos un contrato generado de un adjudicado vigente y ningún decaimiento en curso; si no, 400. Ver gates.puedeCerrarProcedimiento.',
+  })
+  cerrarProcedimiento(
+    @Param('expedienteId') expedienteId: string,
+    @CurrentUser() user: UsuarioActual,
+  ) {
+    return this.fase4.cerrarProcedimiento(expedienteId, user);
+  }
+
   @Post('decaimientos/activo/cerrar')
   @Roles('ADMIN_ENTE', 'EJECUTOR')
   @ApiOperation({ summary: 'Paso 4A — cerrar el ciclo y habilitar el nuevo contrato' })
