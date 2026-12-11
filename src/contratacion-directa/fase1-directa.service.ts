@@ -516,11 +516,21 @@ export class Fase1DirectaService {
     });
     const zip = new PizZip();
     zip.file(condiciones.nombre.replace(/[\\/]/g, '-'), condiciones.contenido);
+    // OBS-96: cada anexo con su nombre original; solo se numera si dos se llaman igual.
+    const orden = [especificaciones, ...recaudos];
+    archivos.sort((a, b) => orden.indexOf(a.id) - orden.indexOf(b.id));
+    const usados = new Set<string>();
     for (const archivo of archivos) {
-      zip.file(
-        `anexos/${archivo.uso.toLocaleLowerCase()}-${archivo.id}-${nombreArchivoUtf8(archivo.nombre)}`,
-        archivo.contenido,
-      );
+      const original = nombreArchivoUtf8(archivo.nombre).replace(/[\\/]/g, '-');
+      const punto = original.lastIndexOf('.');
+      const [base, extension] =
+        punto > 0 ? [original.slice(0, punto), original.slice(punto)] : [original, ''];
+      let nombre = original;
+      for (let n = 2; usados.has(nombre.toLocaleLowerCase()); n++) {
+        nombre = `${base} (${n})${extension}`;
+      }
+      usados.add(nombre.toLocaleLowerCase());
+      zip.file(`anexos/${nombre}`, archivo.contenido);
     }
     return {
       contenido: zip.generate({ type: 'nodebuffer', compression: 'DEFLATE' }),

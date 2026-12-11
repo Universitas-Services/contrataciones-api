@@ -287,8 +287,9 @@ async function preparar(
         assert(doc.nombre && recaudo);
         const esperados = [
           doc.nombre,
-          `anexos/especificaciones-${especificaciones}-soporte-prueba.pdf`,
-          `anexos/recaudo-${recaudo}-soporte-prueba.pdf`,
+          // OBS-96: los anexos van con su nombre original; el repetido se numera.
+          'anexos/soporte-prueba.pdf',
+          'anexos/soporte-prueba (2).pdf',
         ];
         assert.deepEqual(
           archivos.sort(),
