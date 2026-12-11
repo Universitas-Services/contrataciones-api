@@ -10,6 +10,9 @@ import { QueryEnteUsuariosDto } from './dto/query-ente-usuarios.dto';
 import { UpdateEnteUsuarioDto } from './dto/update-ente-usuario.dto';
 import { ManualesService } from '../manuales/manuales.service';
 
+/** Roles que lista «Gestión de usuarios» del ente; coinciden con el conteo del tablero. */
+export const ROLES_GESTION_ENTE = ['ADMIN_ENTE', 'EJECUTOR', 'VISUALIZADOR'] as const;
+
 @Injectable()
 export class EntesService {
   constructor(
@@ -243,17 +246,18 @@ export class EntesService {
     const { page = 1, limit = 10, rol, busqueda } = query;
     const skip = (page - 1) * limit;
 
-    // Solo roles operativos
+    // Todos los usuarios del ente, administradores incluidos, para que el panel cuente igual
+    // que el tablero (OBS-88).
     const whereClause: Prisma.UsuarioWhereInput = {
       enteId,
       deletedAt: null,
       rol: {
-        in: ['EJECUTOR', 'VISUALIZADOR'],
+        in: [...ROLES_GESTION_ENTE],
       },
     };
 
     // Si el usuario pidió un rol específico, lo filtramos pero dentro del conjunto permitido
-    if (rol && ['EJECUTOR', 'VISUALIZADOR'].includes(rol)) {
+    if (rol && (ROLES_GESTION_ENTE as readonly string[]).includes(rol)) {
       whereClause.rol = rol as any;
     }
 
@@ -301,7 +305,7 @@ export class EntesService {
         id: usuarioId,
         enteId,
         deletedAt: null,
-        rol: { in: ['EJECUTOR', 'VISUALIZADOR'] },
+        rol: { in: [...ROLES_GESTION_ENTE] },
       },
       select: {
         id: true,
@@ -315,7 +319,7 @@ export class EntesService {
     });
 
     if (!user) {
-      throw new NotFoundException('Usuario operativo no encontrado en este Ente');
+      throw new NotFoundException('Usuario no encontrado en este Ente');
     }
 
     return user;
@@ -329,6 +333,10 @@ export class EntesService {
     if (!user) {
       throw new NotFoundException('Usuario no encontrado en este Ente');
     }
+
+    const dejaDeSerAdmin =
+      (updateDto.rol !== undefined && updateDto.rol !== 'ADMIN_ENTE') || updateDto.activo === false;
+    if (dejaDeSerAdmin) await this.conservarAdministrador(enteId, user);
 
     const dataToUpdate: Prisma.UsuarioUpdateInput = {
       ...updateDto,
@@ -356,6 +364,31 @@ export class EntesService {
     });
   }
 
+  /**
+   * El ente siempre conserva al menos un administrador activo: no se puede eliminar,
+   * desactivar ni quitarle el rol al último (tampoco a uno mismo si es el único).
+   */
+  private async conservarAdministrador(
+    enteId: string,
+    usuario: { id: string; rol: string; activo: boolean },
+  ) {
+    if (usuario.rol !== 'ADMIN_ENTE' || !usuario.activo) return;
+    const otros = await this.prisma.usuario.count({
+      where: {
+        enteId,
+        rol: 'ADMIN_ENTE',
+        activo: true,
+        deletedAt: null,
+        id: { not: usuario.id },
+      },
+    });
+    if (!otros) {
+      throw new ConflictException(
+        'El ente debe conservar al menos un administrador activo. Registre otro administrador antes de eliminar, desactivar o cambiar el rol de este.',
+      );
+    }
+  }
+
   async removeUsuarioEnte(enteId: string, usuarioId: string) {
     const user = await this.prisma.usuario.findFirst({
       where: { id: usuarioId, enteId, deletedAt: null },
@@ -364,6 +397,8 @@ export class EntesService {
     if (!user) {
       throw new NotFoundException('Usuario no encontrado en este Ente');
     }
+
+    await this.conservarAdministrador(enteId, user);
 
     return this.prisma.usuario.update({
       where: { id: usuarioId },

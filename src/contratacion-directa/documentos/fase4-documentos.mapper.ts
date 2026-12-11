@@ -183,6 +183,11 @@ export function datosCicloDirecta(
     caracter_adjudicacion_parcial_cd: parcial,
     existe_opcion_subsiguiente_cd: subsiguiente,
     no_existe_opcion_subsiguiente_cd: !subsiguiente,
+    // OBS-131: la notificación de fin dice la causa real; la prelación solo tiene a los calificados.
+    motivo_sin_opciones_cd:
+      ctx.participantes.filter((p) => p.prelacion != null).length > 1
+        ? 'por agotamiento de las opciones de reserva'
+        : 'por tratarse de oferta única',
     aplica_ejecucion_garantia_mantenimiento_cd: aplicaGarantia,
     // Solo las causales de plazo certifican lapsos vencidos; un desistimiento puede
     // certificarse antes de que venzan (documentación, p. 260).

@@ -147,7 +147,7 @@ export function designacion(valor: unknown): string {
 }
 
 /** "10:00" → "10:00 a. m."; lo que no es una hora válida se devuelve vacío. */
-function horaDoce(valor: unknown): string {
+export function horaDoce(valor: unknown): string {
   const m = /^(\d{1,2}):(\d{2})/.exec(cadena(valor).trim());
   if (!m) return '';
   const h = Number(m[1]);
@@ -348,9 +348,11 @@ export function comunes(ctx: ContextoFase1) {
     almacen_bienes_cd: e.tipoContratacion === 'BIENES',
     nro_inexistencia_almacen_cd: txt(ap.instrumentoInventario),
 
-    proveedores_sugeridos_cd: ctx.invitados.map((i) => ({
+    // OBS-111: en el Punto de Cuenta la lista va en una sola línea: «A (RIF: …), B (RIF: …) y C (RIF: …)».
+    proveedores_sugeridos_cd: ctx.invitados.map((i, n, todos) => ({
       nombre_proveedor_sugerido_cd: txt(i.razonSocial),
       rif_proveedor_sugerido_cd: txt(i.rif),
+      separador_proveedor_cd: n === todos.length - 1 ? '' : n === todos.length - 2 ? ' y ' : ', ',
     })),
   };
 }
@@ -503,7 +505,7 @@ export function datosInvitacion(ctx: ContextoFase1, invitado: InvitadoDocumento)
     fec_limite_modificaciones_cd: fecha(acta.fechaLimiteModificaciones),
     dias_validez_oferta_cd: txt(acta.diasValidezOferta),
     fec_recepcion_oferta_cd: fecha(acta.fechaCierreOfertas),
-    hora_limite_entrega_oferta_cd: txt(acta.horaCierreOfertas),
+    hora_limite_entrega_oferta_cd: horaDoce(acta.horaCierreOfertas) || SIN_DATO,
     lugar_recepcion_oferta_cd: txt(sinPunto(cadena(acta.lugarRecepcion))),
     dias_evaluacion_cd: txt(acta.diasEvaluacion),
     requiere_garantia_laboral_cd: si(ag.requiereGarantiaLaboral),
@@ -568,7 +570,7 @@ export function datosCondiciones(ctx: ContextoFase1) {
     nom_organo_adscripcion_cd: txt(ctx.ente.organoAdscripcion),
 
     fec_limite_entrega_oferta_cd: fecha(acta.fechaCierreOfertas),
-    hora_limite_entrega_oferta_cd: txt(acta.horaCierreOfertas),
+    hora_limite_entrega_oferta_cd: horaDoce(acta.horaCierreOfertas) || SIN_DATO,
     lugar_recepcion_oferta_cd: txt(sinPunto(cadena(acta.lugarRecepcion))),
     dias_validez_oferta_cd: txt(acta.diasValidezOferta),
 
@@ -579,7 +581,7 @@ export function datosCondiciones(ctx: ContextoFase1) {
     sustituto_dj_certificado_rnc_cd:
       legal.encontrados.mod_certificado_rnc_cd && si(legalDatos.permiteDeclaracionRnc),
     desc_otro_recaudo_sobre1_cd: legal.otros.map((c) => ({
-      desc_otro_recaudo_sobre1_cd: c.nombre,
+      desc_otro_recaudo_sobre1_cd: sinPunto(cadena(c.nombre)),
     })),
     modelo_otro_recaudo_sobre1_cd: legal.otros
       .filter((c) => c.tieneModelo)
