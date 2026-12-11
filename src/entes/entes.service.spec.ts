@@ -22,6 +22,7 @@ describe('EntesService', () => {
       findFirst: jest.fn(),
       findMany: jest.fn(),
       count: jest.fn(),
+      update: jest.fn(),
     },
     supervisorAsignacion: {
       findMany: jest.fn(),
@@ -185,6 +186,50 @@ describe('EntesService', () => {
       expect(mockPrismaService.usuario.findFirst.mock.calls[0][0].where.rol).toEqual({
         in: ['ADMIN_ENTE', 'EJECUTOR', 'VISUALIZADOR'],
       });
+    });
+  });
+
+  describe('el ente conserva al menos un administrador activo', () => {
+    const admin = { id: 'a1', enteId: 'ente-1', rol: 'ADMIN_ENTE', activo: true, deletedAt: null };
+    const ejecutor = { ...admin, id: 'e1', rol: 'EJECUTOR' };
+    const mensaje = 'al menos un administrador activo';
+
+    beforeEach(() => mockPrismaService.usuario.update.mockResolvedValue({}));
+
+    it('no elimina, desactiva ni cambia de rol al último administrador', async () => {
+      mockPrismaService.usuario.findFirst.mockResolvedValue(admin);
+      mockPrismaService.usuario.count.mockResolvedValue(0);
+      await expect(service.removeUsuarioEnte('ente-1', 'a1')).rejects.toThrow(mensaje);
+      await expect(service.updateUsuarioEnte('ente-1', 'a1', { activo: false })).rejects.toThrow(
+        mensaje,
+      );
+      await expect(service.updateUsuarioEnte('ente-1', 'a1', { rol: 'EJECUTOR' })).rejects.toThrow(
+        mensaje,
+      );
+      expect(mockPrismaService.usuario.update).not.toHaveBeenCalled();
+      expect(mockPrismaService.usuario.count.mock.calls[0][0].where).toEqual({
+        enteId: 'ente-1',
+        rol: 'ADMIN_ENTE',
+        activo: true,
+        deletedAt: null,
+        id: { not: 'a1' },
+      });
+    });
+
+    it('permite eliminar a un administrador si queda otro activo', async () => {
+      mockPrismaService.usuario.findFirst.mockResolvedValue(admin);
+      mockPrismaService.usuario.count.mockResolvedValue(1);
+      await service.removeUsuarioEnte('ente-1', 'a1');
+      expect(mockPrismaService.usuario.update).toHaveBeenCalled();
+    });
+
+    it('editar datos del último administrador o tocar a otro rol no pide la regla', async () => {
+      mockPrismaService.usuario.findFirst.mockResolvedValue(admin);
+      await service.updateUsuarioEnte('ente-1', 'a1', { nombre: 'Ana', rol: 'ADMIN_ENTE' });
+      mockPrismaService.usuario.findFirst.mockResolvedValue(ejecutor);
+      await service.removeUsuarioEnte('ente-1', 'e1');
+      expect(mockPrismaService.usuario.count).not.toHaveBeenCalled();
+      expect(mockPrismaService.usuario.update).toHaveBeenCalledTimes(2);
     });
   });
 });

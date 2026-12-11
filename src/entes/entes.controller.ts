@@ -125,6 +125,7 @@ export class EntesController {
   })
   @ApiResponse({ status: 200, description: 'Usuario actualizado' })
   @ApiResponse({ status: 403, description: 'No autorizado' })
+  @ApiResponse({ status: 409, description: 'Es el último administrador activo del ente' })
   updateUsuario(
     @Param('id') id: string,
     @Param('usuarioId') usuarioId: string,
@@ -145,6 +146,7 @@ export class EntesController {
   })
   @ApiResponse({ status: 200, description: 'Usuario eliminado lógicamente' })
   @ApiResponse({ status: 403, description: 'No autorizado' })
+  @ApiResponse({ status: 409, description: 'Es el último administrador activo del ente' })
   removeUsuario(
     @Param('id') id: string,
     @Param('usuarioId') usuarioId: string,

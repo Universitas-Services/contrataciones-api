@@ -334,6 +334,10 @@ export class EntesService {
       throw new NotFoundException('Usuario no encontrado en este Ente');
     }
 
+    const dejaDeSerAdmin =
+      (updateDto.rol !== undefined && updateDto.rol !== 'ADMIN_ENTE') || updateDto.activo === false;
+    if (dejaDeSerAdmin) await this.conservarAdministrador(enteId, user);
+
     const dataToUpdate: Prisma.UsuarioUpdateInput = {
       ...updateDto,
     };
@@ -360,6 +364,31 @@ export class EntesService {
     });
   }
 
+  /**
+   * El ente siempre conserva al menos un administrador activo: no se puede eliminar,
+   * desactivar ni quitarle el rol al último (tampoco a uno mismo si es el único).
+   */
+  private async conservarAdministrador(
+    enteId: string,
+    usuario: { id: string; rol: string; activo: boolean },
+  ) {
+    if (usuario.rol !== 'ADMIN_ENTE' || !usuario.activo) return;
+    const otros = await this.prisma.usuario.count({
+      where: {
+        enteId,
+        rol: 'ADMIN_ENTE',
+        activo: true,
+        deletedAt: null,
+        id: { not: usuario.id },
+      },
+    });
+    if (!otros) {
+      throw new ConflictException(
+        'El ente debe conservar al menos un administrador activo. Registre otro administrador antes de eliminar, desactivar o cambiar el rol de este.',
+      );
+    }
+  }
+
   async removeUsuarioEnte(enteId: string, usuarioId: string) {
     const user = await this.prisma.usuario.findFirst({
       where: { id: usuarioId, enteId, deletedAt: null },
@@ -368,6 +397,8 @@ export class EntesService {
     if (!user) {
       throw new NotFoundException('Usuario no encontrado en este Ente');
     }
+
+    await this.conservarAdministrador(enteId, user);
 
     return this.prisma.usuario.update({
       where: { id: usuarioId },
