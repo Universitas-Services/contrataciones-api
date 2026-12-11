@@ -11,6 +11,7 @@ import {
   designacion,
   fecha,
   firmante,
+  horaDoce,
   largo,
   montosPresupuesto,
   sinPunto,
@@ -181,7 +182,7 @@ export function datosInformeDesierto(ctx: ContextoDirecta, desierto: DesiertoFas
     fec_envio_invitacion_cd: fecha(acta.fechaEnvioInvitacion ?? acta.fechaActa),
     fec_limite_entrega_oferta_cd: fecha(acta.fechaCierreOfertas),
     fec_recepcion_oferta_cd: fecha(acta.fechaCierreOfertas),
-    hora_limite_entrega_oferta_cd: txt(acta.horaCierreOfertas),
+    hora_limite_entrega_oferta_cd: horaDoce(acta.horaCierreOfertas) || SIN_DATO,
     lugar_recepcion_oferta_cd: txt(sinPunto(cadena(acta.lugarRecepcion))),
     proveedores_invitados_sin_oferta_cd: ctx.participantes
       .filter((i) => !recibida(i))

@@ -297,3 +297,23 @@ describe('Documentos de la Fase 3 de Contratación Directa', () => {
     expect(t).toContain('análisis exhaustivo de las Estructuras de Costos');
   });
 });
+
+describe('Fase 3 · reporte QA del 10/12', () => {
+  it('OBS-121: sin CRS, el informe y la resolución dicen «no superar» el umbral', () => {
+    const ctx = total();
+    ctx.aplicaCrs = false;
+    for (const tipo of ['informe', 'resolucion'] as const) {
+      const t = generar(ctx, tipo);
+      expect(t).toContain('por no superar');
+      expect(t).not.toContain('no alcanzar');
+    }
+  });
+
+  it('OBS-122: garantías por el Art. 127 RLCP y solvencia laboral por el Art. 116 LCP', () => {
+    const informe = generar(total(), 'informe');
+    expect(informe).toContain('para consignar fianzas (Art. 127 RLCP)');
+    const notificacion = generar(total(), 'notificacion');
+    expect(notificacion).toContain('Solvencia Laboral vigente (Art. 116 LCP)');
+    expect(`${informe}${notificacion}`).not.toContain('116.3');
+  });
+});

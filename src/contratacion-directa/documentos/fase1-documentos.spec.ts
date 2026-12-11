@@ -365,4 +365,29 @@ describe('Documentos de la Fase 1 de Contratación Directa', () => {
       expect(datos.fec_envio_invitacion_cd).toBe('15/11/2026');
     });
   });
+
+  describe('reporte QA del 10/12', () => {
+    it('OBS-97: la hora límite de entrega va con a. m./p. m.', () => {
+      const ctx = contextoFase1();
+      expect(datosInvitacion(ctx, ctx.invitados[0]).hora_limite_entrega_oferta_cd).toBe(
+        '10:00 a. m.',
+      );
+      const condiciones = generar('bienes', 'cd-condiciones.docx').join('\n');
+      expect(condiciones).toContain('Hora: 10:00 a. m.');
+      expect(condiciones).not.toContain('a. m..');
+    });
+
+    it('OBS-111: el Punto de Cuenta separa a los proveedores sugeridos', () => {
+      const texto = generar('bienes', 'cd-punto-cuenta.docx').join('\n');
+      expect(texto).toMatch(/\(RIF: [^)]+\) y [^ (]/);
+      expect(texto).not.toMatch(/\(RIF: [^)]+\)[A-Z]/);
+    });
+
+    it('OBS-93 y OBS-94: solvencia laboral como declaración jurada y recaudos con guion', () => {
+      const texto = generar('bienes', 'cd-condiciones.docx').join('\n');
+      expect(texto).toContain('- Declaración Jurada de Solvencia Laboral.');
+      expect(texto).not.toContain('Certificado de Solvencia Laboral');
+      expect(texto).toContain('- Constancia municipal.');
+    });
+  });
 });
