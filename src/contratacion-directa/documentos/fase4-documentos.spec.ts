@@ -414,3 +414,21 @@ describe('Documentos de la Fase 4 de Contratación Directa', () => {
     sinFaltantes(t);
   });
 });
+
+describe('Fase 4 · reporte QA del 10/12', () => {
+  it('OBS-131: la notificación de fin dice si fue oferta única o prelación agotada', () => {
+    const c = ciclo({ decision: 'DESIERTO', subsiguienteEvaluacionId: null });
+    const varios = generar('NOTIFICACION_FIN_PROCEDIMIENTO', c);
+    expect(varios).toContain('(por agotamiento de las opciones de reserva)');
+    expect(varios).not.toContain('oferta única');
+
+    const unico = expediente();
+    unico.participantes = unico.participantes.map((p, n) => ({
+      ...p,
+      prelacion: n === 0 ? 1 : null,
+    }));
+    const t = generar('NOTIFICACION_FIN_PROCEDIMIENTO', c, unico);
+    expect(t).toContain('(por tratarse de oferta única)');
+    expect(t).not.toContain('agotamiento de las opciones de reserva');
+  });
+});
