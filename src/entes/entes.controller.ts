@@ -159,11 +159,11 @@ export class EntesController {
   @Get('gestion/mis-usuarios')
   @Roles('UNIVERSITAS', 'ADMIN_ENTE')
   @ApiOperation({
-    summary: 'Listar mis usuarios operativos (ADMIN_ENTE)',
+    summary: 'Listar los usuarios del ente (ADMIN_ENTE)',
     description:
-      'Permite a un Administrador de Ente listar sus propios Ejecutores y Visualizadores con paginación y búsqueda.',
+      'Permite a un Administrador de Ente listar los usuarios de su ente (Administradores, Ejecutores y Visualizadores) con paginación, búsqueda y filtro por rol. Cuenta lo mismo que el tablero.',
   })
-  @ApiResponse({ status: 200, description: 'Lista paginada de usuarios operativos' })
+  @ApiResponse({ status: 200, description: 'Lista paginada de usuarios del ente' })
   findAllMisUsuarios(
     @Query() query: QueryEnteUsuariosDto,
     @CurrentUser() user: { id: string; rol: string; enteId?: string },
@@ -180,8 +180,9 @@ export class EntesController {
   @Get('gestion/mis-usuarios/:usuarioId')
   @Roles('UNIVERSITAS', 'ADMIN_ENTE')
   @ApiOperation({
-    summary: 'Ver detalle de un usuario operativo',
-    description: 'Obtiene información detallada de un Ejecutor o Visualizador del propio Ente.',
+    summary: 'Ver detalle de un usuario del ente',
+    description:
+      'Obtiene información detallada de un Administrador, Ejecutor o Visualizador del propio Ente.',
   })
   @ApiResponse({ status: 200, description: 'Detalle del usuario' })
   @ApiResponse({ status: 404, description: 'Usuario no encontrado' })

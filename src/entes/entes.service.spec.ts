@@ -19,6 +19,9 @@ describe('EntesService', () => {
     usuario: {
       create: jest.fn(),
       findUnique: jest.fn(),
+      findFirst: jest.fn(),
+      findMany: jest.fn(),
+      count: jest.fn(),
     },
     supervisorAsignacion: {
       findMany: jest.fn(),
@@ -152,6 +155,35 @@ describe('EntesService', () => {
           deletedAt: expect.any(Date),
           updatedBy: 'user-id',
         },
+      });
+    });
+  });
+
+  describe('Gestión de usuarios (OBS-88)', () => {
+    it('lista también a los administradores, como cuenta el tablero', async () => {
+      mockPrismaService.usuario.count.mockResolvedValue(6);
+      mockPrismaService.usuario.findMany.mockResolvedValue([]);
+      await service.findAllOperativosEnte('ente-1', {});
+      const where = mockPrismaService.usuario.findMany.mock.calls[0][0].where;
+      expect(where.rol).toEqual({ in: ['ADMIN_ENTE', 'EJECUTOR', 'VISUALIZADOR'] });
+      expect(mockPrismaService.usuario.count.mock.calls[0][0].where).toEqual(where);
+    });
+
+    it('filtra por administrador cuando se pide ese rol', async () => {
+      mockPrismaService.usuario.count.mockResolvedValue(2);
+      mockPrismaService.usuario.findMany.mockResolvedValue([]);
+      await service.findAllOperativosEnte('ente-1', { rol: 'ADMIN_ENTE' });
+      expect(mockPrismaService.usuario.findMany.mock.calls[0][0].where.rol).toBe('ADMIN_ENTE');
+    });
+
+    it('muestra el detalle de un administrador del ente', async () => {
+      mockPrismaService.usuario.findFirst.mockResolvedValue({ id: 'u1', rol: 'ADMIN_ENTE' });
+      await expect(service.findOperativoEnte('ente-1', 'u1')).resolves.toEqual({
+        id: 'u1',
+        rol: 'ADMIN_ENTE',
+      });
+      expect(mockPrismaService.usuario.findFirst.mock.calls[0][0].where.rol).toEqual({
+        in: ['ADMIN_ENTE', 'EJECUTOR', 'VISUALIZADOR'],
       });
     });
   });
