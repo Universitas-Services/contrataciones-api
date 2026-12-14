@@ -13,7 +13,11 @@ import {
   formatCurrencyVE,
 } from '../common/utils/date-formatter.util';
 import { valorUnitarioUcau } from '../common/utils/valor-ucau.util';
-import { Prisma, TipoDocumento, EstadoMicromodulo } from '@prisma/client';
+import { Prisma, TipoDocumento, EstadoMicromodulo, type ModalidadSeleccion } from '@prisma/client';
+import {
+  filtroModalidad,
+  modalidadCatalogoDeExpediente,
+} from '../biblioteca/modalidad-catalogo.util';
 import { MICROMODULO_KEYS, MICROMODULOS } from '../fase1/constants/micromodulos.constants';
 import { mapDatosPliegoCondiciones } from './mappers/pliego-condiciones.mapper';
 import { mapOferentesDesierto } from './mappers/informe-desierto.mapper';
@@ -460,14 +464,21 @@ export class GeneradorDocumentosService {
   /**
    * Normativa general del pliego, en el orden de la documentación: solo la que
    * eligió el usuario. Un expediente anterior a la selección (null) lleva toda
-   * la activa, como antes.
+   * la activa de su modalidad.
    */
-  private async normativasGenerales(elegidas: unknown): Promise<string[]> {
+  private async normativasGenerales(
+    elegidas: unknown,
+    modalidad: ModalidadSeleccion,
+  ): Promise<string[]> {
     const ids = Array.isArray(elegidas)
       ? elegidas.filter((id): id is string => typeof id === 'string')
       : null;
     const normativas = await this.prisma.normativaGlobal.findMany({
-      where: { deletedAt: null, indActivo: true, ...(ids && { id: { in: ids } }) },
+      where: {
+        deletedAt: null,
+        indActivo: true,
+        ...(ids ? { id: { in: ids } } : filtroModalidad(modalidadCatalogoDeExpediente(modalidad))),
+      },
       orderBy: [{ orden: { sort: 'asc', nulls: 'last' } }, { fecCreacion: 'asc' }],
       select: { textoNormativaCompleto: true },
     });
@@ -502,7 +513,10 @@ export class GeneradorDocumentosService {
 
     return mapDatosPliegoCondiciones(
       expediente,
-      await this.normativasGenerales(expediente.fasePreparatoria.normativasGeneralesIds),
+      await this.normativasGenerales(
+        expediente.fasePreparatoria.normativasGeneralesIds,
+        expediente.modalidad.modalidadSeleccion,
+      ),
     );
   }
 

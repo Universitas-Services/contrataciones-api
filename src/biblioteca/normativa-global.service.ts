@@ -7,6 +7,7 @@ import {
   QueryNormativaGlobalDto,
 } from './dto/normativa.dto';
 import type { UsuarioActual } from '../common/types/usuario-actual.type';
+import { filtroModalidad, modalidadesDesdeDto } from './modalidad-catalogo.util';
 
 /**
  * tb_normativa_global — normativa que administra UNIVERSITAS.
@@ -38,12 +39,13 @@ export class NormativaGlobalService {
   }
 
   async findAll(query: QueryNormativaGlobalDto) {
-    const { page = 1, limit = 10, search, indActivo } = query;
+    const { page = 1, limit = 10, search, indActivo, modalidad } = query;
     const skip = (page - 1) * limit;
 
     const where: Prisma.NormativaGlobalWhereInput = {
       deletedAt: null,
       ...(indActivo !== undefined && { indActivo }),
+      ...filtroModalidad(modalidad),
       ...(search && {
         textoNormativaCompleto: { contains: search, mode: 'insensitive' },
       }),
@@ -72,6 +74,7 @@ export class NormativaGlobalService {
   }
 
   async create(dto: CreateNormativaGlobalDto, user: UsuarioActual) {
+    const modalidades = modalidadesDesdeDto(dto) ?? [];
     const adminUniversitasId = await this.resolverAdminUniversitas();
 
     const ultima = await this.prisma.normativaGlobal.aggregate({
@@ -84,6 +87,7 @@ export class NormativaGlobalService {
         textoNormativaCompleto: dto.textoNormativaCompleto,
         orden: dto.orden ?? (ultima._max.orden ?? 0) + 1,
         indActivo: dto.indActivo ?? true,
+        modalidades,
         adminUniversitasId,
         updatedBy: user.id,
       },
@@ -91,11 +95,12 @@ export class NormativaGlobalService {
   }
 
   async update(id: string, dto: UpdateNormativaGlobalDto, user: UsuarioActual) {
+    const modalidades = modalidadesDesdeDto(dto);
     await this.findOne(id);
 
     return this.prisma.normativaGlobal.update({
       where: { id },
-      data: { ...dto, updatedBy: user.id },
+      data: { ...dto, ...(modalidades !== undefined && { modalidades }), updatedBy: user.id },
     });
   }
 
