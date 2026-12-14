@@ -3,12 +3,12 @@
  * Cada entrada es título + texto sugerido para precarga del editor (UNIVERSITAS).
  * TARJETA 23 (cláusula custom vacía) no se siembra.
  */
-type ModalidadCatalogo = 'GENERAL' | 'CONCURSO_ABIERTO' | 'CONTRATACION_DIRECTA';
+type ModalidadCatalogo = 'CONCURSO_ABIERTO' | 'CONTRATACION_DIRECTA';
 
 export const CLAUSULAS_GENERICAS_SEED: Array<{
   titulo: string;
   cuerpo: string;
-  /** Sin modalidad, la cláusula sirve para todas (GENERAL). */
+  /** Sin modalidad, la cláusula sirve para todas (lista de modalidades vacía). */
   modalidad?: ModalidadCatalogo;
 }> = [
   {

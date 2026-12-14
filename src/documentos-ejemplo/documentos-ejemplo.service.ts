@@ -15,6 +15,11 @@ import {
   UpdateDocumentoEjemploDto,
   QueryDocumentoEjemploDto,
 } from './dto/documento-ejemplo.dto';
+import {
+  conModalidadLegada,
+  filtroModalidad,
+  modalidadesDesdeDto,
+} from '../biblioteca/modalidad-catalogo.util';
 
 /**
  * Catálogo de documentos de ejemplo. Los carga UNIVERSITAS y los entes los
@@ -60,7 +65,7 @@ export class DocumentosEjemploService {
 
     const where: Prisma.DocumentoEjemploWhereInput = {
       deletedAt: null,
-      ...(modalidad && { modalidad: { in: ['GENERAL', modalidad] } }),
+      ...filtroModalidad(modalidad),
       ...(activo !== undefined && { activo }),
       ...(search && {
         OR: [
@@ -81,7 +86,10 @@ export class DocumentosEjemploService {
       }),
     ]);
 
-    return { data, meta: { total, page, lastPage: Math.ceil(total / limit) } };
+    return {
+      data: data.map(conModalidadLegada),
+      meta: { total, page, lastPage: Math.ceil(total / limit) },
+    };
   }
 
   /**
@@ -92,18 +100,19 @@ export class DocumentosEjemploService {
     const documento = await this.prisma.documentoEjemplo.findFirst({
       where: {
         deletedAt: null,
-        ...(modalidad && { modalidad: { in: ['GENERAL', modalidad] } }),
+        ...filtroModalidad(modalidad),
         OR: [{ codigo: codigoOId }, { id: codigoOId }],
       },
     });
     if (!documento) {
       throw new NotFoundException(`Documento de ejemplo "${codigoOId}" no encontrado`);
     }
-    return documento;
+    return conModalidadLegada(documento);
   }
 
   async create(dto: CreateDocumentoEjemploDto, file: Express.Multer.File, user: UsuarioActual) {
     if (!file) throw new BadRequestException('Debe adjuntar el archivo del documento');
+    const modalidades = modalidadesDesdeDto(dto) ?? [];
 
     const codigo = dto.codigo ?? (await this.siguienteCodigo());
     await this.assertCodigoLibre(codigo);
@@ -112,12 +121,12 @@ export class DocumentosEjemploService {
     const nombreArchivo = `${codigo}-${Date.now()}-${file.originalname}`;
     const url = await this.storage.uploadFile(file.buffer, carpeta, nombreArchivo);
 
-    return this.prisma.documentoEjemplo.create({
+    const creado = await this.prisma.documentoEjemplo.create({
       data: {
         codigo,
         nombre: dto.nombre,
         descripcion: dto.descripcion,
-        modalidad: dto.modalidad,
+        modalidades,
         orden: dto.orden,
         fileName: nombreArchivoUtf8(file.originalname),
         mimeType: file.mimetype,
@@ -128,19 +137,24 @@ export class DocumentosEjemploService {
         updatedBy: user.id,
       },
     });
+    return conModalidadLegada(creado);
   }
 
   async update(id: string, dto: UpdateDocumentoEjemploDto, user: UsuarioActual) {
+    const modalidades = modalidadesDesdeDto(dto);
     const documento = await this.findOne(id);
 
     if (dto.codigo && dto.codigo !== documento.codigo) {
       await this.assertCodigoLibre(dto.codigo, documento.id);
     }
 
-    return this.prisma.documentoEjemplo.update({
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { modalidad, modalidades: _lista, ...datos } = dto;
+    const actualizado = await this.prisma.documentoEjemplo.update({
       where: { id: documento.id },
-      data: { ...dto, updatedBy: user.id },
+      data: { ...datos, ...(modalidades !== undefined && { modalidades }), updatedBy: user.id },
     });
+    return conModalidadLegada(actualizado);
   }
 
   /** Reemplaza el archivo conservando el código y el resto de los datos. */
@@ -153,7 +167,7 @@ export class DocumentosEjemploService {
     const nombreArchivo = `${documento.codigo}-${Date.now()}-${file.originalname}`;
     const url = await this.storage.uploadFile(file.buffer, carpeta, nombreArchivo);
 
-    return this.prisma.documentoEjemplo.update({
+    const actualizado = await this.prisma.documentoEjemplo.update({
       where: { id: documento.id },
       data: {
         fileName: nombreArchivoUtf8(file.originalname),
@@ -164,6 +178,7 @@ export class DocumentosEjemploService {
         updatedBy: user.id,
       },
     });
+    return conModalidadLegada(actualizado);
   }
 
   async remove(id: string, user: UsuarioActual) {

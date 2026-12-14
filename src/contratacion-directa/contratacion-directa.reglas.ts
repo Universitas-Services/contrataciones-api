@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { ExpedienteDirecta } from './contratacion-directa.acceso';
+import { filtroModalidad } from '../biblioteca/modalidad-catalogo.util';
 
 export const REQUISITOS_FASE1 = {
   'actividades-previas': 'Actividades Previas',
@@ -437,7 +438,7 @@ export async function validarModulo(
               id: criterio.modeloEjemploId,
               activo: true,
               deletedAt: null,
-              modalidad: { in: ['GENERAL', 'CONTRATACION_DIRECTA'] },
+              ...filtroModalidad('CONTRATACION_DIRECTA'),
             },
             select: { id: true },
           });

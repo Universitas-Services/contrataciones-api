@@ -1,7 +1,17 @@
-import { IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import {
+  IsEnum,
+  IsIn,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  MaxLength,
+  Min,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { ModalidadCatalogoContratacion } from '@prisma/client';
+import { CampoModalidades } from './modalidades.dto';
 
 /**
  * Cuerpo común de las cláusulas, tanto genéricas (UNIVERSITAS) como de la
@@ -26,13 +36,29 @@ export class CreateClausulaDto {
   @IsNotEmpty({ message: 'El cuerpo de la cláusula es obligatorio' })
   cuerpo: string;
 
-  @ApiPropertyOptional({ enum: ModalidadCatalogoContratacion, default: 'GENERAL' })
+  @ApiPropertyOptional({
+    enum: ['GENERAL', 'CONCURSO_ABIERTO', 'CONTRATACION_DIRECTA'],
+    default: 'GENERAL',
+    description:
+      'Una sola modalidad (GENERAL = todas). En las cláusulas genéricas está en desuso: usar ' +
+      '`modalidades`.',
+  })
   @IsOptional()
-  @IsEnum(ModalidadCatalogoContratacion)
+  @IsIn(['GENERAL', 'CONCURSO_ABIERTO', 'CONTRATACION_DIRECTA'], {
+    message: 'modalidad debe ser GENERAL, CONCURSO_ABIERTO o CONTRATACION_DIRECTA',
+  })
   modalidad?: ModalidadCatalogoContratacion;
 }
 
 export class UpdateClausulaDto extends PartialType(CreateClausulaDto) {}
+
+/** Cláusula genérica de UNIVERSITAS: aplica a una, varias o todas las modalidades. */
+export class CreateClausulaGenericaDto extends CreateClausulaDto {
+  @CampoModalidades()
+  modalidades?: ModalidadCatalogoContratacion[];
+}
+
+export class UpdateClausulaGenericaDto extends PartialType(CreateClausulaGenericaDto) {}
 
 export class QueryClausulaDto {
   @ApiPropertyOptional({ description: 'Página actual', default: 1 })
@@ -54,7 +80,10 @@ export class QueryClausulaDto {
   @IsString()
   search?: string;
 
-  @ApiPropertyOptional({ enum: ModalidadCatalogoContratacion, description: 'Incluye las cláusulas generales y las de esta modalidad' })
+  @ApiPropertyOptional({
+    enum: ModalidadCatalogoContratacion,
+    description: 'Incluye las que aplican a todas y las de esta modalidad',
+  })
   @IsOptional()
   @IsEnum(ModalidadCatalogoContratacion)
   modalidad?: ModalidadCatalogoContratacion;

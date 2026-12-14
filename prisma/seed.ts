@@ -783,14 +783,15 @@ async function main() {
         adminUniversitasId: universitas.id,
         tituloClausulaGenerica: c.titulo,
         cuerpoClausulaGenerica: c.cuerpo,
-        modalidad: c.modalidad ?? ('GENERAL' as const),
+        // Sin modalidad = todas (lista vacía).
+        modalidades: c.modalidad ? [c.modalidad] : [],
         orden: i + 1,
       })),
       ...CLAUSULAS_CONTRATACION_DIRECTA_SEED.map((c) => ({
         adminUniversitasId: universitas.id,
         tituloClausulaGenerica: c.titulo,
         cuerpoClausulaGenerica: c.cuerpo,
-        modalidad: 'CONTRATACION_DIRECTA' as const,
+        modalidades: ['CONTRATACION_DIRECTA' as const],
         orden: c.orden,
       })),
     ],
