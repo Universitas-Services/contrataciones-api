@@ -2,7 +2,12 @@ import { marcasDeDirecta, pildorasAMarcas } from '../formalizacion-fase4/pildora
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { type ModalidadCatalogoContratacion, Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
-import { CreateClausulaDto, UpdateClausulaDto, QueryClausulaDto } from './dto/clausula.dto';
+import {
+  CreateClausulaGenericaDto,
+  UpdateClausulaGenericaDto,
+  QueryClausulaDto,
+} from './dto/clausula.dto';
+import { filtroModalidad, modalidadesDesdeDto, modalidadLegada } from './modalidad-catalogo.util';
 import type { UsuarioActual } from '../common/types/usuario-actual.type';
 import { TokensService } from './tokens.service';
 
@@ -52,7 +57,7 @@ export class ClausulasGenericasService {
     id: string;
     tituloClausulaGenerica: string;
     cuerpoClausulaGenerica: string;
-    modalidad: ModalidadCatalogoContratacion;
+    modalidades: ModalidadCatalogoContratacion[];
     createdAt: Date;
     updatedAt: Date;
   }) {
@@ -61,7 +66,9 @@ export class ClausulasGenericasService {
       titulo: c.tituloClausulaGenerica,
       cuerpo: c.cuerpoClausulaGenerica,
       origen: 'generica' as const,
-      modalidad: c.modalidad,
+      modalidades: c.modalidades,
+      /** En desuso: un solo valor para los fronts que aún no leen `modalidades`. */
+      modalidad: modalidadLegada(c.modalidades),
       createdAt: c.createdAt,
       updatedAt: c.updatedAt,
     };
@@ -73,7 +80,7 @@ export class ClausulasGenericasService {
 
     const where: Prisma.ClausulaGenericaWhereInput = {
       deletedAt: null,
-      ...(modalidad && { modalidad: { in: ['GENERAL', modalidad] } }),
+      ...filtroModalidad(modalidad),
       ...(search && {
         OR: [
           { tituloClausulaGenerica: { contains: search, mode: 'insensitive' } },
@@ -112,8 +119,9 @@ export class ClausulasGenericasService {
     return this.formatear(clausula);
   }
 
-  async create(dto: CreateClausulaDto, user: UsuarioActual) {
+  async create(dto: CreateClausulaGenericaDto, user: UsuarioActual) {
     this.assertTokensValidos(dto.cuerpo && pildorasAMarcas(dto.cuerpo));
+    const modalidades = modalidadesDesdeDto(dto) ?? [];
 
     const adminUniversitasId = await this.resolverAdminUniversitas();
 
@@ -121,7 +129,7 @@ export class ClausulasGenericasService {
       data: {
         tituloClausulaGenerica: dto.titulo,
         cuerpoClausulaGenerica: pildorasAMarcas(dto.cuerpo),
-        modalidad: dto.modalidad,
+        modalidades,
         adminUniversitasId,
         updatedBy: user.id,
       },
@@ -130,8 +138,9 @@ export class ClausulasGenericasService {
     return this.formatear(clausula);
   }
 
-  async update(id: string, dto: UpdateClausulaDto, user: UsuarioActual) {
+  async update(id: string, dto: UpdateClausulaGenericaDto, user: UsuarioActual) {
     this.assertTokensValidos(dto.cuerpo && pildorasAMarcas(dto.cuerpo));
+    const modalidades = modalidadesDesdeDto(dto);
 
     await this.findOne(id);
 
@@ -140,7 +149,7 @@ export class ClausulasGenericasService {
       data: {
         ...(dto.titulo !== undefined && { tituloClausulaGenerica: dto.titulo }),
         ...(dto.cuerpo !== undefined && { cuerpoClausulaGenerica: pildorasAMarcas(dto.cuerpo) }),
-        ...(dto.modalidad !== undefined && { modalidad: dto.modalidad }),
+        ...(modalidades !== undefined && { modalidades }),
         updatedBy: user.id,
       },
     });

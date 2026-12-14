@@ -1,5 +1,9 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { EstadoMicromodulo, Prisma } from '@prisma/client';
+import {
+  filtroModalidad,
+  modalidadCatalogoDeExpediente,
+} from '../biblioteca/modalidad-catalogo.util';
 import { PrismaService } from '../database/prisma.service';
 import { ExpedienteAccessService } from '../common/services/expediente-access.service';
 import type { UsuarioActual } from '../common/types/usuario-actual.type';
@@ -154,14 +158,21 @@ export class Fase1Service {
   private async contextoValidacion(expedienteId: string): Promise<ContextoValidacion> {
     const expediente = await this.prisma.expedienteContratacion.findUnique({
       where: { id: expedienteId },
-      select: { modalidad: { select: { tipoContratacion: true } } },
+      select: { modalidad: { select: { tipoContratacion: true, modalidadSeleccion: true } } },
     });
 
     const totalItemsPresupuesto = await this.prisma.presupuestoItem.count({
       where: { expedienteId, deletedAt: null },
     });
+    // Vigente = activa y de la modalidad del expediente (o para todas).
     const normativaGeneral = await this.prisma.normativaGlobal.findMany({
-      where: { deletedAt: null, indActivo: true },
+      where: {
+        deletedAt: null,
+        indActivo: true,
+        ...filtroModalidad(
+          modalidadCatalogoDeExpediente(expediente?.modalidad?.modalidadSeleccion),
+        ),
+      },
       select: { id: true },
     });
 

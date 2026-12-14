@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { MODELOS_RECAUDO_CD } from '../documentos-ejemplo/modelos-recaudo';
+import { filtroModalidad } from '../biblioteca/modalidad-catalogo.util';
 import type { DatosDirecta, ModulosDirecta } from './contratacion-directa.reglas';
 
 /** Ids del catálogo de los modelos de recaudo de CD, por código, en una sola consulta. */
@@ -11,7 +12,7 @@ export async function catalogoModelosRecaudo(
       codigo: { in: MODELOS_RECAUDO_CD.map((modelo) => modelo.codigo) },
       activo: true,
       deletedAt: null,
-      modalidad: { in: ['GENERAL', 'CONTRATACION_DIRECTA'] },
+      ...filtroModalidad('CONTRATACION_DIRECTA'),
     },
     select: { id: true, codigo: true },
   });

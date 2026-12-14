@@ -550,10 +550,15 @@ model Fase1Especificacion {
 ///
 /// `codigo` es un identificador legible (documento-01, documento-02) para que
 /// el frontend pueda pedir cada imagen sin conocer el UUID.
+/// Los catálogos de UNIVERSITAS guardan una lista (`modalidades`): vacía = todas.
+/// GENERAL solo queda para la biblioteca de cláusulas del ente.
 enum ModalidadCatalogoContratacion {
   GENERAL
   CONCURSO_ABIERTO
   CONTRATACION_DIRECTA
+  CONCURSO_CERRADO
+  CONSULTA_PRECIOS
+  MODALIDADES_EXCLUIDAS
 }
 
 model DocumentoEjemplo {
@@ -568,7 +573,8 @@ model DocumentoEjemplo {
   url         String    @map("url_au_au")
   orden       Int?      @map("orden_au_au")
   activo      Boolean   @default(true) @map("activo_au_au")
-  modalidad   ModalidadCatalogoContratacion @default(GENERAL) @map("modalidad_catalogo")
+  /// Modalidades a las que aplica; vacía = todas.
+  modalidades ModalidadCatalogoContratacion[] @default([]) @map("modalidades_catalogo")
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
   deletedAt   DateTime? @map("deleted_at")
@@ -586,6 +592,8 @@ model NormativaGlobal {
   textoNormativaCompleto String      @map("texto_normativa_completo")
   /// Posición en la documentación. Las que no tienen orden van al final.
   orden                  Int?        @map("num_orden")
+  /// Modalidades a las que aplica; vacía = todas.
+  modalidades            ModalidadCatalogoContratacion[] @default([]) @map("modalidades_catalogo")
   indActivo              Boolean     @default(true) @map("ind_activo")
   fecCreacion            DateTime    @default(now()) @map("fec_creacion")
   updatedAt              DateTime    @updatedAt @map("updated_at")
@@ -620,7 +628,8 @@ model ClausulaGenerica {
   adminUniversitasId     String      @map("id_admin_universitas")
   tituloClausulaGenerica String      @map("titulo_clausula_generica") @db.VarChar(255)
   cuerpoClausulaGenerica String      @map("cuerpo_clausula_generica")
-  modalidad              ModalidadCatalogoContratacion @default(GENERAL) @map("modalidad_catalogo")
+  /// Modalidades a las que aplica; vacía = todas.
+  modalidades            ModalidadCatalogoContratacion[] @default([]) @map("modalidades_catalogo")
   /// Posición en la documentación. Las que no tienen orden van al final.
   orden                  Int?        @map("num_orden")
   createdAt              DateTime    @default(now()) @map("created_at")

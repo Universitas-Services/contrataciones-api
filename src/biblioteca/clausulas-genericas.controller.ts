@@ -12,7 +12,11 @@ import {
 import { AuthGuard } from '@nestjs/passport';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { ClausulasGenericasService } from './clausulas-genericas.service';
-import { CreateClausulaDto, UpdateClausulaDto, QueryClausulaDto } from './dto/clausula.dto';
+import {
+  CreateClausulaGenericaDto,
+  UpdateClausulaGenericaDto,
+  QueryClausulaDto,
+} from './dto/clausula.dto';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -49,7 +53,7 @@ export class ClausulasGenericasController {
   @Roles('UNIVERSITAS')
   @ApiOperation({ summary: 'Crear una cláusula genérica' })
   @ApiResponse({ status: 201, description: 'Cláusula creada exitosamente' })
-  create(@Body() dto: CreateClausulaDto, @CurrentUser() user: UsuarioActual) {
+  create(@Body() dto: CreateClausulaGenericaDto, @CurrentUser() user: UsuarioActual) {
     return this.service.create(dto, user);
   }
 
@@ -58,7 +62,7 @@ export class ClausulasGenericasController {
   @ApiOperation({ summary: 'Actualizar una cláusula genérica' })
   update(
     @Param('id') id: string,
-    @Body() dto: UpdateClausulaDto,
+    @Body() dto: UpdateClausulaGenericaDto,
     @CurrentUser() user: UsuarioActual,
   ) {
     return this.service.update(id, dto, user);

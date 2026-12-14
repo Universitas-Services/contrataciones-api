@@ -13,6 +13,7 @@ import {
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ModalidadCatalogoContratacion } from '@prisma/client';
+import { CampoModalidades, ModalidadEnDesuso } from '../../biblioteca/dto/modalidades.dto';
 
 /**
  * Alta de un documento de ejemplo. Viaja como multipart junto con la imagen,
@@ -50,9 +51,10 @@ export class CreateDocumentoEjemploDto {
   @Type(() => Number)
   orden?: number;
 
-  @ApiPropertyOptional({ enum: ModalidadCatalogoContratacion, default: 'GENERAL' })
-  @IsOptional()
-  @IsEnum(ModalidadCatalogoContratacion)
+  @CampoModalidades()
+  modalidades?: ModalidadCatalogoContratacion[];
+
+  @ModalidadEnDesuso()
   modalidad?: ModalidadCatalogoContratacion;
 }
 
@@ -90,9 +92,10 @@ export class UpdateDocumentoEjemploDto {
   @Type(() => Boolean)
   activo?: boolean;
 
-  @ApiPropertyOptional({ enum: ModalidadCatalogoContratacion })
-  @IsOptional()
-  @IsEnum(ModalidadCatalogoContratacion)
+  @CampoModalidades()
+  modalidades?: ModalidadCatalogoContratacion[];
+
+  @ModalidadEnDesuso()
   modalidad?: ModalidadCatalogoContratacion;
 }
 

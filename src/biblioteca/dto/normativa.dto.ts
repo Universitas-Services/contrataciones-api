@@ -1,6 +1,17 @@
-import { IsBoolean, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import {
+  IsBoolean,
+  IsEnum,
+  IsInt,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Min,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
+import { ModalidadCatalogoContratacion } from '@prisma/client';
+import { CampoModalidades } from './modalidades.dto';
 
 /** Cuerpo común de la normativa, tanto global como del ente. */
 export class CreateNormativaDto {
@@ -37,6 +48,9 @@ export class CreateNormativaGlobalDto extends CreateNormativaDto {
   @Min(1)
   @Type(() => Number)
   orden?: number;
+
+  @CampoModalidades()
+  modalidades?: ModalidadCatalogoContratacion[];
 }
 
 export class UpdateNormativaGlobalDto extends PartialType(CreateNormativaGlobalDto) {}
@@ -68,4 +82,12 @@ export class QueryNormativaGlobalDto extends QueryNormativaDto {
   @Type(() => Boolean)
   @IsBoolean()
   indActivo?: boolean;
+
+  @ApiPropertyOptional({
+    enum: ModalidadCatalogoContratacion,
+    description: 'Incluye las que aplican a todas y las de esta modalidad',
+  })
+  @IsOptional()
+  @IsEnum(ModalidadCatalogoContratacion)
+  modalidad?: ModalidadCatalogoContratacion;
 }
