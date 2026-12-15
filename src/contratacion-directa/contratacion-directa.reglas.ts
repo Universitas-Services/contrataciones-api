@@ -467,10 +467,6 @@ export function validarRemision(datos: DatosDirecta) {
   }
 }
 
-export function assertFaseModificable(cerrada: Date | null | undefined, fase: number) {
-  if (cerrada) throw new ConflictException(`La Fase ${fase} ya fue cerrada`);
-}
-
 export function esExclusividad(expediente: ExpedienteDirecta) {
   return (
     expediente.numeralCausalProcedenciaCd === '2' ||

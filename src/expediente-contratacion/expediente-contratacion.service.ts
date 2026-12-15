@@ -213,10 +213,12 @@ export class ExpedienteContratacionService {
         if (esDirecta) {
           await tx.$queryRaw`SELECT "id_expediente_au_au" FROM "tb_expediente_contratacion"
             WHERE "id_expediente_au_au" = ${id} FOR UPDATE`;
+          // La ficha sigue editable con la Fase 1 cerrada (QA 14-12): un cambio real deja
+          // desactualizados los documentos de CD más abajo.
           const directa = await tx.contratacionDirecta.findUnique({ where: { expedienteId: id } });
-          if (directa?.fase1CerradaAt) {
+          if (directa && ['CONTRATADO', 'CERRADO'].includes(expediente.estatusProceso)) {
             throw new ConflictException(
-              'La ficha de Contratación Directa queda fija al cerrar la Fase 1',
+              'La ficha de Contratación Directa ya no se puede modificar',
             );
           }
           if (
@@ -757,10 +759,11 @@ export class ExpedienteContratacionService {
         if (expediente.modalidad?.modalidadSeleccion === 'ADJUDICACION_DIRECTA') {
           await tx.$queryRaw`SELECT "id_expediente_au_au" FROM "tb_expediente_contratacion"
             WHERE "id_expediente_au_au" = ${id} FOR UPDATE`;
-          const directa = await tx.contratacionDirecta.findUnique({ where: { expedienteId: id } });
-          if (directa?.fase1CerradaAt)
+          // Los documentos de CD no imprimen el cronograma: sigue editable con la Fase 1
+          // cerrada (QA 14-12), salvo con el procedimiento ya contratado o cerrado.
+          if (['CONTRATADO', 'CERRADO', 'ANULADO'].includes(expediente.estatusProceso))
             throw new ConflictException(
-              'El cronograma queda fijo al cerrar la Fase 1 de Contratación Directa',
+              'El cronograma de Contratación Directa ya no se puede modificar',
             );
         }
         let cronogramaInfo;

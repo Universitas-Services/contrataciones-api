@@ -698,6 +698,35 @@ async function main() {
     'Prelación al terminar la evaluación, sin el descalificado',
   );
   await http('POST', `${cd}/fase-2/cerrar`);
+  // Las fases no quedan en solo lectura al avanzar (QA 14-12).
+  assert((await http<Preparacion>('POST', `${cd}/fase-1/cerrar`)).cerrada, 'cerrar es idempotente');
+  await http('DELETE', `${cd}/fase-1/invitados/${invitados[2].id}`, undefined, 409);
+  await http('POST', `${cd}/fase-1/presupuesto`, presupuestoDirecta, 409);
+  // Volver a evaluar con la Fase 2 finalizada la reabre; al finalizarla de nuevo se regenera la
+  // prelación.
+  const reevaluada = await http<Evaluacion>('PUT', `${rutaTercero}/evaluacion/LEGAL`, {
+    ...dictamenesDirecta.LEGAL,
+    respuestas: { rif: false },
+    observaciones: 'No consignó el RIF vigente',
+    borrador: true,
+  });
+  assert.equal(reevaluada.cerrada, false, 'la Fase 2 vuelve a quedar en curso');
+  assert(
+    reevaluada.invitados.every((i) => i.prelacion == null),
+    'prelación sin el pendiente',
+  );
+  await http('PUT', `${rutaTercero}/evaluacion/LEGAL`, {
+    ...dictamenesDirecta.LEGAL,
+    respuestas: { rif: false },
+    observaciones: 'No consignó el RIF vigente',
+  });
+  const refinalizada = await http<Evaluacion>('POST', `${cd}/fase-2/cerrar`);
+  assert.equal(refinalizada.cerrada, true);
+  assert.deepEqual(
+    invitados.map((i) => refinalizada.invitados.find((x) => x.id === i.id)?.prelacion),
+    [2, 1, null],
+    'prelación regenerada',
+  );
   const fase2 = await http<{ invitados: Invitado[] }>('GET', `${cd}/fase-2`);
   const primero = fase2.invitados.find((i) => i.id === invitados[1].id)!.evaluacionId;
   const segundo = fase2.invitados.find((i) => i.id === invitados[0].id)!.evaluacionId;
@@ -722,6 +751,9 @@ async function main() {
   });
   const conRnc = await http<Adjudicacion>('GET', `${cd}/fase-3`);
   assert.equal(conRnc.oferentes.find((o) => o.evaluacionId === primero)?.rnc, 'EN_TRAMITE');
+  // Con dictámenes en la Fase 3, lo evaluado en la Fase 2 queda fijo.
+  await http('PUT', `${rutaTercero}/evaluacion/LEGAL`, dictamenesDirecta.LEGAL, 409);
+  await http('PUT', `${rutaTercero}/recepcion`, recepcionDirecta(850), 409);
   await http('POST', `${cd}/fase-3/documentos/informe`, {
     numero: `INF-${marca}`,
     fecha: '2026-11-12',

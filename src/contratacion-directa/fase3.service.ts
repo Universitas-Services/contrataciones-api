@@ -24,6 +24,7 @@ import {
 import { renderizarPlantillaDirecta } from './documentos/plantilla-directa';
 import { CAUSAS_DESIERTO_DIRECTA } from './fase2-directa.service';
 import { datosContratoDirecta } from '../formalizacion-fase4/directa.util';
+import { esTerminalCd } from './avance-fases';
 import type {
   CaracterDirectaDto,
   DesiertoFase3DirectaDto,
@@ -79,43 +80,45 @@ export class Fase3DirectaService {
 
   private async estado(db: Db, expediente: ExpedienteDirecta) {
     const expedienteId = expediente.id;
-    const [fases, fase3, participantes, evaluaciones, items, fase1, ciclos] = await Promise.all([
-      db.contratacionDirecta.findUnique({ where: { expedienteId } }),
-      db.contratacionDirectaFase3.findUnique({ where: { expedienteId } }),
-      db.contratacionDirectaInvitado.findMany({ where: { expedienteId, deletedAt: null } }),
-      db.evaluacionResultados.findMany({
-        where: {
-          deletedAt: null,
-          oferenteCalificado: true,
-          oferta: { expedienteId, deletedAt: null },
-        },
-        include: { oferta: true },
-      }),
-      db.presupuestoItem.findMany({
-        where: { expedienteId, deletedAt: null },
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      }),
-      db.fasePreparatoria.findUnique({
-        where: { expedienteId },
-        select: {
-          requiereGarantiaLaboral: true,
-          porcentajeGarantiaLaboral: true,
-          porcentajeFielCumplimiento: true,
-          porcentajeMantenimientoOferta: true,
-        },
-      }),
-      db.decaimientoFase4.findMany({
-        where: { expedienteId, deletedAt: null },
-        orderBy: { numeroCiclo: 'asc' },
-        select: {
-          numeroCiclo: true,
-          estado: true,
-          decision: true,
-          infractorEvaluacionId: true,
-          subsiguienteEvaluacionId: true,
-        },
-      }),
-    ]);
+    const [fases, fase3, participantes, evaluaciones, items, fase1, ciclos, contratos] =
+      await Promise.all([
+        db.contratacionDirecta.findUnique({ where: { expedienteId } }),
+        db.contratacionDirectaFase3.findUnique({ where: { expedienteId } }),
+        db.contratacionDirectaInvitado.findMany({ where: { expedienteId, deletedAt: null } }),
+        db.evaluacionResultados.findMany({
+          where: {
+            deletedAt: null,
+            oferenteCalificado: true,
+            oferta: { expedienteId, deletedAt: null },
+          },
+          include: { oferta: true },
+        }),
+        db.presupuestoItem.findMany({
+          where: { expedienteId, deletedAt: null },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        }),
+        db.fasePreparatoria.findUnique({
+          where: { expedienteId },
+          select: {
+            requiereGarantiaLaboral: true,
+            porcentajeGarantiaLaboral: true,
+            porcentajeFielCumplimiento: true,
+            porcentajeMantenimientoOferta: true,
+          },
+        }),
+        db.decaimientoFase4.findMany({
+          where: { expedienteId, deletedAt: null },
+          orderBy: { numeroCiclo: 'asc' },
+          select: {
+            numeroCiclo: true,
+            estado: true,
+            decision: true,
+            infractorEvaluacionId: true,
+            subsiguienteEvaluacionId: true,
+          },
+        }),
+        db.contratoFase4.count({ where: { expedienteId, estado: 'GENERADO', deletedAt: null } }),
+      ]);
 
     const dictamenes = (fase3?.dictamenes ?? {}) as unknown as Dictamenes;
     const porcentaje = (valor: Prisma.Decimal | null | undefined) =>
@@ -192,7 +195,10 @@ export class Fase3DirectaService {
         ? !!oferentes[0]?.dictamen?.adjudicado && ganadores.length === 1
         : caracter === 'PARCIAL' && oferentes.every((o) => !!o.dictamen));
     const documento = (tipo: TipoDocumentoFase3Directa) => documentos.find((d) => d.tipo === tipo);
-    const disponible = faseHabilitada && !cerradaAt;
+    // Cerrar la Fase 3 marca el avance, pero sigue editable (QA 14-12) hasta que la Fase 4
+    // genere un contrato o abra un decaimiento: ahí la adjudicación queda fija.
+    const formalizada = contratos > 0 || ciclos.length > 0;
+    const disponible = faseHabilitada && !formalizada && !esTerminalCd(expediente.estatusProceso);
     const puedeEmitirInforme = disponible && dictamenesCompletos;
     const puedeEmitirRemision = puedeEmitirInforme && requiereComision && !!documento('informe');
     const puedeEmitirOpinion = puedeEmitirRemision && !!documento('remision');
@@ -201,9 +207,10 @@ export class Fase3DirectaService {
     const puedeNotificar = puedeEmitirResolucion && !!documento('resolucion');
     // El acuse firmado no es requisito para pasar a la Fase 4: el oficio queda en blanco para
     // la firma física y el acuse se carga cuando la empresa lo devuelva (QA 14-12).
-    const puedeCerrar =
+    const listaParaCerrar =
       puedeNotificar &&
       ganadores.every((o) => !!avisoAdjudicacionDirecta(documentos, o.evaluacionId));
+    const puedeCerrar = listaParaCerrar && !cerradaAt;
     const puedeCargarAcuse =
       faseHabilitada && !!documento('resolucion') && expediente.estatusProceso !== 'CERRADO';
     const acuseDe = (evaluacionId: string) => {
@@ -250,6 +257,10 @@ export class Fase3DirectaService {
       ultimosDatos: objeto(fase3?.ultimosDatos) as Record<string, UltimosDatosDocumento>,
       gates: {
         faseHabilitada,
+        /** Se puede dictaminar y emitir: también con la fase cerrada, salvo contrato o decaimiento. */
+        puedeModificar: disponible,
+        /** Resolución y notificaciones emitidas: lo que exige pasar a la Fase 4. */
+        listaParaCerrar,
         puedeCambiarCaracter: disponible && !Object.keys(dictamenes).length,
         dictamenesCompletos,
         puedeEmitirInforme,
@@ -290,7 +301,7 @@ export class Fase3DirectaService {
   ) {
     await this.acceso.transaccion(expedienteId, user, async (tx, expediente) => {
       const actual = await this.estado(tx, expediente);
-      if (!actual.gates.faseHabilitada || actual.cerradaAt || !actual.caracter) {
+      if (!actual.gates.puedeModificar || !actual.caracter) {
         throw new ConflictException('La adjudicación no está habilitada para modificación.');
       }
       const oferente = actual.oferentes.find((o) => o.evaluacionId === evaluacionId);
@@ -365,6 +376,7 @@ export class Fase3DirectaService {
           ultimosDatos,
         },
       });
+      await this.reabrirSiNoCumple(tx, expediente, user.id);
     });
     return this.getEstado(expedienteId, user);
   }
@@ -584,6 +596,7 @@ export class Fase3DirectaService {
           data: { notificacionGenerada: true },
         });
       }
+      await this.reabrirSiNoCumple(tx, expediente, user.id);
     });
     return this.getEstado(expedienteId, user);
   }
@@ -919,6 +932,23 @@ export class Fase3DirectaService {
       });
     });
     return this.getEstado(expedienteId, user);
+  }
+
+  /**
+   * Un cambio hecho con la Fase 3 ya cerrada que la deja sin resolución o notificaciones
+   * (por ejemplo, un dictamen nuevo invalida los documentos) la devuelve a «en curso».
+   */
+  private async reabrirSiNoCumple(tx: Db, expediente: ExpedienteDirecta, userId: string) {
+    const actual = await this.estado(tx, expediente);
+    if (!actual.cerradaAt || actual.gates.listaParaCerrar) return;
+    await tx.contratacionDirectaFase3.update({
+      where: { expedienteId: expediente.id },
+      data: { cerradaAt: null },
+    });
+    await tx.expedienteContratacion.update({
+      where: { id: expediente.id },
+      data: { estatusProceso: 'EN_EVALUACION', updatedBy: userId },
+    });
   }
 
   async cerrar(expedienteId: string, user: UsuarioActual) {

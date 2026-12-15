@@ -16,7 +16,6 @@ import {
   DOCUMENTOS_FASE1,
   REQUISITOS_FASE1,
   aplicaCrs,
-  assertFaseModificable,
   esExclusividad,
   exigirArchivo,
   fecha,
@@ -38,6 +37,7 @@ import {
 import { documentoDirectaSelect, guardarDocumentoDirecta } from './contratacion-directa.documento';
 import { renderizarPlantillaDirecta } from './documentos/plantilla-directa';
 import { conModelosRecaudo } from './modelos-recaudo-directa';
+import { esTerminalCd, invalidarFasesPosteriores } from './avance-fases';
 import {
   datosActaInicio,
   datosActividadesPrevias,
@@ -134,11 +134,8 @@ export class Fase1DirectaService {
     const comisionFavorable =
       !comision || modulos['intervencion-comision']?.datos.sentido === 'FAVORABLE';
     const cerrada = Boolean(config?.fase1CerradaAt);
-    const editable =
-      !cerrada &&
-      !['ANULADO', 'DESIERTO', 'ADJUDICADO', 'CONTRATADO', 'CERRADO'].includes(
-        expediente.estatusProceso,
-      );
+    // Cerrar la Fase 1 marca el avance, pero la fase sigue editable (QA 14-12).
+    const editable = !esTerminalCd(expediente.estatusProceso);
     let remision = false;
     if (editable && comision && modulos['actividades-previas']?.estado === 'COMPLETADO') {
       try {
@@ -194,6 +191,7 @@ export class Fase1DirectaService {
         invitaciones: editable && vigente('CONDICIONES'),
         cerrar:
           editable &&
+          !cerrada &&
           vigente('CONDICIONES') &&
           vigente('ACTA_INICIO') &&
           Boolean(invitados.length) &&
@@ -284,8 +282,23 @@ export class Fase1DirectaService {
       )
         invalidados.push('REMISION_COMISION');
       await this.invalidar(db, expedienteId, invalidados);
-      return this.leerEstado(db, expediente);
+      return this.respuesta(db, expediente, config);
     });
+  }
+
+  /**
+   * Estado de la Fase 1 tras un cambio. Con la fase ya cerrada, el cambio deja además
+   * desactualizados los documentos de las fases siguientes (QA 14-12).
+   */
+  private async respuesta(
+    db: Prisma.TransactionClient,
+    expediente: ExpedienteDirecta,
+    config: { fase1CerradaAt: Date | null } | null,
+  ) {
+    const fasesDesactualizadas = config?.fase1CerradaAt
+      ? await invalidarFasesPosteriores(db, expediente.id, 1)
+      : [];
+    return { ...(await this.leerEstado(db, expediente)), fasesDesactualizadas };
   }
 
   async guardarInvitado(
@@ -323,6 +336,19 @@ export class Fase1DirectaService {
       if (otro && (id ? otro.id !== id : !otro.deletedAt)) {
         throw new ConflictException('El RIF ya fue registrado en este expediente');
       }
+      if (!id && config?.fase2CerradaAt) {
+        throw new ConflictException(
+          'La evaluación de la Fase 2 ya finalizó: no se pueden agregar invitados.',
+        );
+      }
+      if (id) {
+        const actual = await this.exigirInvitado(db, expedienteId, id);
+        if (actual.estadoRecepcion !== 'PENDIENTE' && actual.rif !== rif) {
+          throw new ConflictException(
+            'El invitado ya tiene la recepción registrada en la Fase 2: no se puede cambiar su RIF.',
+          );
+        }
+      }
       const data = {
         proveedorId,
         rif,
@@ -336,7 +362,6 @@ export class Fase1DirectaService {
         updatedBy: user.id,
       };
       if (id) {
-        await this.exigirInvitado(db, expedienteId, id);
         await db.contratacionDirectaInvitado.update({ where: { id }, data });
       } else if (otro) {
         await db.contratacionDirectaInvitado.update({
@@ -347,20 +372,25 @@ export class Fase1DirectaService {
         await db.contratacionDirectaInvitado.create({ data: { ...data, expedienteId } });
       }
       await this.invalidar(db, expedienteId, LEEN_INVITADOS);
-      return this.leerEstado(db, expediente);
+      return this.respuesta(db, expediente, config);
     });
   }
 
   async eliminarInvitado(expedienteId: string, id: string, user: UsuarioActual) {
     return this.acceso.transaccion(expedienteId, user, async (db, expediente) => {
-      await this.configEditable(db, expediente);
-      await this.exigirInvitado(db, expedienteId, id);
+      const config = await this.configEditable(db, expediente);
+      const invitado = await this.exigirInvitado(db, expedienteId, id);
+      if (invitado.estadoRecepcion !== 'PENDIENTE') {
+        throw new ConflictException(
+          'El invitado ya tiene la recepción registrada en la Fase 2: no se puede quitar.',
+        );
+      }
       await db.contratacionDirectaInvitado.update({
         where: { id },
         data: { deletedAt: new Date(), updatedBy: user.id },
       });
       await this.invalidar(db, expedienteId, LEEN_INVITADOS);
-      return this.leerEstado(db, expediente);
+      return this.respuesta(db, expediente, config);
     });
   }
 
@@ -373,6 +403,14 @@ export class Fase1DirectaService {
     return this.acceso.transaccion(expedienteId, user, async (db, expediente) => {
       const config = await this.configEditable(db, expediente);
       this.exigirActividades(objeto(config?.modulos) as ModulosDirecta);
+      const ofertas = await db.contratacionDirectaInvitado.count({
+        where: { expedienteId, deletedAt: null, estadoRecepcion: 'RECIBIDA' },
+      });
+      if (ofertas) {
+        throw new ConflictException(
+          'Ya hay ofertas registradas en la Fase 2: el presupuesto no se puede cambiar.',
+        );
+      }
       if (id) {
         const item = await db.presupuestoItem.findFirst({
           where: { id, expedienteId, deletedAt: null },
@@ -420,7 +458,7 @@ export class Fase1DirectaService {
         data: { totalPresupuesto: total, updatedBy: user.id },
       });
       await this.invalidar(db, expedienteId, LEEN_PRESUPUESTO);
-      return this.leerEstado(db, expediente);
+      return this.respuesta(db, expediente, config);
     });
   }
 
@@ -541,6 +579,7 @@ export class Fase1DirectaService {
   async cerrar(expedienteId: string, user: UsuarioActual) {
     return this.acceso.transaccion(expedienteId, user, async (db, expediente) => {
       const config = await this.configEditable(db, expediente);
+      if (config?.fase1CerradaAt) return this.leerEstado(db, expediente);
       if (!(await this.leerEstado(db, expediente)).puede.cerrar || !config) {
         throw new ConflictException(
           'Emita Condiciones, Acta de Inicio e invitaciones vigentes antes de cerrar la Fase 1',
@@ -566,8 +605,7 @@ export class Fase1DirectaService {
     const config = await db.contratacionDirecta.findUnique({
       where: { expedienteId: expediente.id },
     });
-    assertFaseModificable(config?.fase1CerradaAt, 1);
-    if (['DESIERTO', 'ADJUDICADO', 'CONTRATADO', 'CERRADO'].includes(expediente.estatusProceso)) {
+    if (esTerminalCd(expediente.estatusProceso)) {
       throw new ConflictException('Este expediente no se puede modificar en la Fase 1');
     }
     return config;
