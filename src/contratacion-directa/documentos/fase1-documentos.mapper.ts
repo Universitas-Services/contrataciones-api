@@ -113,6 +113,18 @@ export const cadena = (valor: unknown): string =>
 /** Texto largo del formulario: si llega con formato (HTML), sale como texto con sus párrafos. */
 export const largo = (valor: unknown) => txt(aTextoPlano(cadena(valor)));
 /** La plantilla pone el punto final: se quita el del dato para no repetirlo. */
+/** Siglas que guardaban los expedientes de CD anteriores al régimen jurídico de la biblioteca. */
+const NORMATIVAS_POR_SIGLA: Record<string, string> = {
+  CRBV: 'Constitución de la República Bolivariana de Venezuela',
+  LCP: 'Ley de Contrataciones Públicas',
+  RLCP: 'Reglamento de la Ley de Contrataciones Públicas',
+  LOPA: 'Ley Orgánica de Procedimientos Administrativos',
+  SUNAI: 'Normas de Control Interno en Contrataciones Públicas',
+  LOCGR: 'Ley Orgánica de la Contraloría General de la República y SNCF',
+  LOAFSP: 'Ley Orgánica de la Administración Financiera del Sector Público',
+  LOPJ: 'Ley Orgánica de Precios Justos',
+};
+
 export const sinPunto = (valor: string) => valor.replace(/[\s.]+$/, '');
 
 /** "13456789" → "13.456.789"; lo que ya trae puntos u otro formato queda igual. */
@@ -568,7 +580,11 @@ export function datosCondiciones(ctx: ContextoFase1) {
   return {
     ...comunes(ctx),
 
-    normativa_general: normativas.length ? normativas.join('\n') : SIN_DATO,
+    // Una viñeta por norma y con su nombre completo (QA 14-12); los expedientes anteriores
+    // guardaban siglas.
+    normativa_general_cd: (normativas.length ? normativas : [SIN_DATO]).map((n) => ({
+      normativa_general_cd: sinPunto(NORMATIVAS_POR_SIGLA[n.toUpperCase()] ?? n),
+    })),
     normativa_legal_cd: complementarias.map((n) => ({ normativa_legal_cd: sinPunto(n) })),
     aplica_emergencia_cd: String(ctx.expediente.numeralCausal).trim() === '4',
 

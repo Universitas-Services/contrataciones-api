@@ -102,6 +102,45 @@ describe('Documentos de la Fase 1 de Contratación Directa', () => {
       expect(acta).toContain('Justificación de la Selección: Entrega inmediata.');
     });
 
+    it('QA 14-12: el marco jurídico lleva una viñeta y el nombre completo en cada norma', () => {
+      const ctx = contextoFase1();
+      ctx.modulos['aspectos-generales']!.datos.normativas = ['CRBV', 'LCP', 'Ley de Salud.'];
+      const xml = new PizZip(
+        renderizarPlantillaDirecta('cd-condiciones.docx', datosCondiciones(ctx)),
+      )
+        .file('word/document.xml')!
+        .asText();
+      for (const norma of [
+        'Constitución de la República Bolivariana de Venezuela.',
+        'Ley de Contrataciones Públicas.',
+        'Ley de Salud.',
+      ]) {
+        const parrafo = (xml.match(/<w:p[ >][\s\S]*?<\/w:p>/g) ?? []).find((p) =>
+          p.includes(`>${norma}<`),
+        );
+        expect(parrafo).toContain('<w:numPr>');
+      }
+    });
+
+    it('QA 14-12: la línea del RNC sin « .(O …)», recaudos propios en negrita y una sola fuente', () => {
+      const ctx = contextoFase1('bienes');
+      ctx.modulos['calificacion-legal']!.datos.criterios = [
+        ...(ctx.modulos['calificacion-legal']!.datos.criterios as object[]),
+        { id: 'propio', nombre: 'Carta de Garantía de Fábrica', activo: true },
+      ];
+      const buffer = renderizarPlantillaDirecta('cd-condiciones.docx', datosCondiciones(ctx));
+      const cond = parrafos(buffer).join('\n');
+      expect(cond).toContain('Planilla Resumen o Declaración Jurada de RNC en trámite.');
+      expect(cond).not.toContain('.(O');
+      const xml = new PizZip(buffer).file('word/document.xml')!.asText();
+      expect(xml).toMatch(/<w:b w:val="1"\/>[^]*?>Carta de Garantía de Fábrica</);
+      expect(xml).not.toMatch(/Arial Unicode MS|Calibri/);
+      ctx.modulos['calificacion-legal']!.datos.permiteDeclaracionRnc = false;
+      const sinDj = texto('cd-condiciones.docx', datosCondiciones(ctx));
+      expect(sinDj).toContain('Planilla Resumen.');
+      expect(sinDj).not.toContain('RNC en trámite');
+    });
+
     it('las Condiciones usan el margen de desviación del expediente', () => {
       const ctx = contextoFase1();
       ctx.modulos['razonabilidad-economica']!.datos.margenDesviacion = 15;
