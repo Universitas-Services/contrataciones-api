@@ -31,6 +31,10 @@ import {
 } from '../common/utils/documentos-dependientes.util';
 import { huboCambios } from '../fase1/invalidacion-documentos.util';
 import { avanceDirecta } from './avance-directa.util';
+import {
+  DOCUMENTOS_CRONOGRAMA_CD,
+  desactualizarDocumentosDirecta,
+} from '../contratacion-directa/avance-fases';
 
 @Injectable()
 export class ExpedienteContratacionService {
@@ -360,19 +364,21 @@ export class ExpedienteContratacionService {
 
         // Solo un cambio real deja desactualizados los documentos. Los datos básicos y los
         // actores salen en todos (membrete y firmas); el cronograma, solo en algunos.
+        let documentosDesactualizados: string[] = [];
         if (
           this.cambio(expediente, dataExpediente) ||
           (expediente.modalidad && this.cambio(expediente.modalidad, dataModalidad))
         ) {
           await marcarDesactualizados(tx, id);
-          if (esDirecta) {
-            await tx.contratacionDirectaDocumento.updateMany({
-              where: { expedienteId: id, estaDesactualizado: false },
-              data: { estaDesactualizado: true },
-            });
-          }
+          if (esDirecta) documentosDesactualizados = await desactualizarDocumentosDirecta(tx, id);
         } else if (this.cambioCronograma(expediente.cronograma, resultCronograma)) {
           await marcarDesactualizados(tx, id, DOCUMENTOS_DEL_CRONOGRAMA);
+          if (esDirecta)
+            documentosDesactualizados = await desactualizarDocumentosDirecta(
+              tx,
+              id,
+              DOCUMENTOS_CRONOGRAMA_CD,
+            );
         }
 
         return {
@@ -381,6 +387,8 @@ export class ExpedienteContratacionService {
             expediente: resultExpediente,
             modalidad: modalidadInfo,
             cronograma: resultCronograma,
+            // CD: tipos de documento que hay que regenerar (QA 15-12).
+            documentosDesactualizados,
           },
         };
       });
@@ -674,8 +682,13 @@ export class ExpedienteContratacionService {
   }
 
   private cambioCronograma(antes: object | null, despues: object | null | undefined): boolean {
+    // Los hitos de CD (`hitosDirecta`) también son fechas del cronograma.
     const fechas = (c: object | null | undefined) =>
-      Object.fromEntries(Object.entries(c ?? {}).filter(([campo]) => campo.startsWith('fecha')));
+      Object.fromEntries(
+        Object.entries(c ?? {}).filter(
+          ([campo]) => campo.startsWith('fecha') || campo === 'hitosDirecta',
+        ),
+      );
     return huboCambios(fechas(antes), fechas(despues));
   }
 
@@ -849,13 +862,25 @@ export class ExpedienteContratacionService {
           },
         });
 
+        let documentosDesactualizados: string[] = [];
         if (this.cambioCronograma(expediente.cronograma, cronogramaInfo)) {
           await marcarDesactualizados(tx, id, DOCUMENTOS_DEL_CRONOGRAMA);
+          // CD: sus documentos imprimen las fechas del acta, que hay que revisar (QA 15-12).
+          if (esDirecta)
+            documentosDesactualizados = await desactualizarDocumentosDirecta(
+              tx,
+              id,
+              DOCUMENTOS_CRONOGRAMA_CD,
+            );
         }
 
         return {
           message: 'Cronograma guardado exitosamente',
-          data: { expediente: expedienteInfo, cronograma: cronogramaInfo },
+          data: {
+            expediente: expedienteInfo,
+            cronograma: cronogramaInfo,
+            documentosDesactualizados,
+          },
         };
       });
     } catch (e: unknown) {
