@@ -733,7 +733,14 @@ async function main() {
     'Prelación antes de tiempo',
   );
   const rutaTercero = `${cd}/fase-2/invitados/${invitados[2].id}`;
-  await http('PUT', `${rutaTercero}/recepcion`, { ...recepcionDirecta(850), fecha: manana }, 400);
+  // QA 15-12: una fecha futura se acepta dentro del lapso; fuera de él responde por el lapso.
+  const fueraDeLapso = await http<{ message: string }>(
+    'PUT',
+    `${rutaTercero}/recepcion`,
+    { ...recepcionDirecta(850), fecha: manana },
+    400,
+  );
+  assert.equal(fueraDeLapso.message, 'La fecha de recepción está fuera del lapso de la invitación');
   await http('PUT', `${rutaTercero}/recepcion`, recepcionDirecta(850));
   await http('PUT', `${rutaTercero}/evaluacion/LEGAL`, {
     ...dictamenesDirecta.LEGAL,
