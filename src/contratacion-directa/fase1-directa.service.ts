@@ -38,6 +38,7 @@ import { documentoDirectaSelect, guardarDocumentoDirecta } from './contratacion-
 import { renderizarPlantillaDirecta } from './documentos/plantilla-directa';
 import { conModelosRecaudo } from './modelos-recaudo-directa';
 import { esTerminalCd, invalidarFasesPosteriores } from './avance-fases';
+import { registrarProveedorInvitado } from './proveedor-invitado';
 import {
   datosActaInicio,
   datosActividadesPrevias,
@@ -318,7 +319,7 @@ export class Fase1DirectaService {
       if (!sinConflicto)
         throw new BadRequestException('Debe certificar la ausencia de conflicto de interés');
       const soporteId = await exigirArchivo(db, expedienteId, datos, 'soporteId', 'CONFLICTO');
-      const proveedorId = textoOpcional(datos, 'proveedorId', 64) ?? null;
+      let proveedorId = textoOpcional(datos, 'proveedorId', 64) ?? null;
       if (proveedorId) {
         const proveedor = await db.proveedor.findFirst({
           where: { id: proveedorId, enteId: expediente.enteId, deletedAt: null },
@@ -341,13 +342,30 @@ export class Fase1DirectaService {
           'La evaluación de la Fase 2 ya finalizó: no se pueden agregar invitados.',
         );
       }
-      if (id) {
-        const actual = await this.exigirInvitado(db, expedienteId, id);
-        if (actual.estadoRecepcion !== 'PENDIENTE' && actual.rif !== rif) {
-          throw new ConflictException(
-            'El invitado ya tiene la recepción registrada en la Fase 2: no se puede cambiar su RIF.',
-          );
-        }
+      const actual = id ? await this.exigirInvitado(db, expedienteId, id) : null;
+      if (actual && actual.estadoRecepcion !== 'PENDIENTE' && actual.rif !== rif) {
+        throw new ConflictException(
+          'El invitado ya tiene la recepción registrada en la Fase 2: no se puede cambiar su RIF.',
+        );
+      }
+      const razonSocial = texto(datos, 'razonSocial', 255);
+      const representante = texto(datos, 'representante', 255);
+      const capacidadEspecial = texto(datos, 'capacidadEspecial');
+      const justificacion = texto(datos, 'justificacion');
+      // Al editar sin proveedor elegido se conserva el que ya tenía, si es del mismo RIF.
+      if (!proveedorId && actual?.proveedorId && actual.rif === rif)
+        proveedorId = actual.proveedorId;
+      let registroProveedor: { id: string; yaExistia: boolean } | null = null;
+      if (!proveedorId) {
+        registroProveedor = await registrarProveedorInvitado(db, {
+          enteId: expediente.enteId,
+          rif,
+          nombre: razonSocial,
+          representante,
+          correo,
+          userId: user.id,
+        });
+        proveedorId = registroProveedor.id;
       }
       const data = {
         proveedorId,
@@ -355,10 +373,10 @@ export class Fase1DirectaService {
         correo,
         sinConflicto,
         soporteId,
-        razonSocial: texto(datos, 'razonSocial', 255),
-        representante: texto(datos, 'representante', 255),
-        capacidadEspecial: texto(datos, 'capacidadEspecial'),
-        justificacion: texto(datos, 'justificacion'),
+        razonSocial,
+        representante,
+        capacidadEspecial,
+        justificacion,
         updatedBy: user.id,
       };
       if (id) {
@@ -372,7 +390,7 @@ export class Fase1DirectaService {
         await db.contratacionDirectaInvitado.create({ data: { ...data, expedienteId } });
       }
       await this.invalidar(db, expedienteId, LEEN_INVITADOS);
-      return this.respuesta(db, expediente, config);
+      return { ...(await this.respuesta(db, expediente, config)), registroProveedor };
     });
   }
 

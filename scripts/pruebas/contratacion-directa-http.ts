@@ -266,11 +266,19 @@ async function preparar(
   assert.equal(presupuesto.total, Math.round((presupuesto.subtotal + presupuesto.iva) * 100) / 100);
   let invitados: Invitado[] = [];
   for (let i = 1; i <= numeroInvitados; i++) {
-    ({ invitados } = await http<Preparacion>(
-      'POST',
-      `${cd}/fase-1/invitados`,
-      datosInvitadoDirecta(soporte, i),
-    ));
+    const guardado = await http<
+      Preparacion & { registroProveedor: { id: string; yaExistia: boolean } | null }
+    >('POST', `${cd}/fase-1/invitados`, datosInvitadoDirecta(soporte, i));
+    invitados = guardado.invitados;
+    // El invitado nuevo queda en el Registro de Proveedores, como en CA (QA 14-12).
+    const registro = guardado.registroProveedor;
+    assert(registro?.id, 'el invitado debe quedar en el Registro de Proveedores');
+    const proveedor = await prisma.proveedor.findUniqueOrThrow({ where: { id: registro.id } });
+    assert.equal(proveedor.rif, `J-10000000-${i}`);
+    const enlazado = await prisma.contratacionDirectaInvitado.findFirstOrThrow({
+      where: { expedienteId: id, rif: proveedor.rif, deletedAt: null },
+    });
+    assert.equal(enlazado.proveedorId, registro.id);
   }
   for (const tipo of ['ACTIVIDADES_PREVIAS', 'PUNTO_CUENTA', 'CONDICIONES', 'ACTA_INICIO']) {
     const { documentos } = await http<Preparacion>('POST', `${cd}/fase-1/documentos/${tipo}`, {});
