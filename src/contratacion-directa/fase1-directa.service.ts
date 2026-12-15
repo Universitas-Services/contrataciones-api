@@ -23,6 +23,7 @@ import {
   leerCriterios,
   normalizarRif,
   numero,
+  porcentajeCrs,
   objeto,
   requiereComision,
   texto,
@@ -703,9 +704,7 @@ export class Fase1DirectaService {
         nomMonedaExtranjera: textoOpcional(datos, 'moneda', 100) ?? null,
         idiomaDiferente: indicador(datos, 'idiomaDiferente'),
         nomIdiomaDiferente: textoOpcional(datos, 'idioma', 100) ?? null,
-        porcentajeResponsabilidadSocial: aplicaCrs(expediente)
-          ? numero(datos, 'porcentajeCrs', 1, 100)
-          : null,
+        porcentajeResponsabilidadSocial: aplicaCrs(expediente) ? porcentajeCrs(datos) : null,
         unidadRespCumplimientoCrs: textoOpcional(datos, 'unidadCrs', 255) ?? null,
         modalidadCrs: textoOpcional(datos, 'modalidadCrs', 255) ?? null,
         formaCumplimientoCrs: textoOpcional(datos, 'formaCrs') ?? null,

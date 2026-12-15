@@ -6,6 +6,7 @@ import { crearDocxDirecta, crearPdfDirecta } from './contratacion-directa.docume
 import {
   fecha,
   leerCriterios,
+  porcentajeCrs,
   razonabilidadDirecta,
   requiereComision,
   validarModulo,
@@ -144,5 +145,16 @@ describe('Contratación Directa — reglas de las fases iniciales', () => {
     ]);
     expect(pdf.subarray(0, 5).toString('ascii')).toBe('%PDF-');
     expect(pdf.toString('latin1')).toContain('/Count 2');
+  });
+});
+
+describe('CRS de Contratación Directa (QA 14-12)', () => {
+  it('acepta de 1 a 3 % con hasta dos decimales', () => {
+    expect(porcentajeCrs({ porcentajeCrs: 3 })).toBe(3);
+    expect(porcentajeCrs({ porcentajeCrs: 1.25 })).toBe(1.25);
+  });
+
+  it.each([50, 3.01, 0.5, 2.555, '3'])('rechaza %p', (valor) => {
+    expect(() => porcentajeCrs({ porcentajeCrs: valor })).toThrow('entre 1 y 3 %');
   });
 });

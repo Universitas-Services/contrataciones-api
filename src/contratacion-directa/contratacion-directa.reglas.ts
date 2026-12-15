@@ -88,6 +88,23 @@ export function textoOpcional(datos: DatosDirecta, clave: string, maximo = 3000)
   return texto(datos, clave, maximo);
 }
 
+/** Porcentaje del CRS: de 1 a 3 % con dos decimales (Art. 31 LCP; QA 14-12). */
+export function porcentajeCrs(datos: DatosDirecta) {
+  const valor = datos.porcentajeCrs;
+  if (
+    typeof valor !== 'number' ||
+    !Number.isFinite(valor) ||
+    valor < 1 ||
+    valor > 3 ||
+    Math.abs(valor * 100 - Math.round(valor * 100)) > 1e-9
+  ) {
+    throw new BadRequestException(
+      'El porcentaje del CRS debe estar entre 1 y 3 % (Art. 31 LCP), con hasta dos decimales',
+    );
+  }
+  return valor;
+}
+
 export function numero(
   datos: DatosDirecta,
   clave: string,
@@ -398,7 +415,7 @@ export async function validarModulo(
       if (indicador(datos, 'monedaDiferente')) texto(datos, 'moneda', 100);
       if (indicador(datos, 'idiomaDiferente')) texto(datos, 'idioma', 100);
       if (aplicaCrs(expediente)) {
-        numero(datos, 'porcentajeCrs', 1, 100);
+        porcentajeCrs(datos);
         texto(datos, 'unidadCrs', 255);
         texto(datos, 'modalidadCrs', 255);
         texto(datos, 'formaCrs');
