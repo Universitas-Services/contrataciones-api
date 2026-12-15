@@ -39,6 +39,7 @@ import { renderizarPlantillaDirecta } from './documentos/plantilla-directa';
 import { conModelosRecaudo } from './modelos-recaudo-directa';
 import { esTerminalCd, invalidarFasesPosteriores } from './avance-fases';
 import { registrarProveedorInvitado } from './proveedor-invitado';
+import { normativasPorLinea, registrarNormativasEnte } from '../biblioteca/normativas-ente.util';
 import {
   datosActaInicio,
   datosActividadesPrevias,
@@ -247,6 +248,15 @@ export class Fase1DirectaService {
         datos.clauses.length
       ) {
         await validarModulo(db, expediente, modulos, modulo, datos);
+      }
+      // Como CA: las normativas sectoriales nuevas quedan en la biblioteca del ente (QA 14-12).
+      if (modulo === 'aspectos-generales') {
+        await registrarNormativasEnte(
+          db,
+          expediente.enteId,
+          normativasPorLinea(datos.normativaComplementaria),
+          user.id,
+        );
       }
       const previo = modulos[modulo];
       const anterior = previo?.datos ?? {};

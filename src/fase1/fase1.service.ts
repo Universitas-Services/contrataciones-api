@@ -17,7 +17,7 @@ import {
 import { renderizarPildoras } from '../formalizacion-fase4/pildoras.util';
 import { resolverTokensFase1 } from '../formalizacion-fase4/tokens-contrato.resolver';
 import { normativasAdicionales } from '../generador-documentos/mappers/pliego-condiciones.mapper';
-import { normalizarEtiqueta } from '../biblioteca/constants/tokens-contrato.constants';
+import { registrarNormativasEnte } from '../biblioteca/normativas-ente.util';
 import {
   SELECT_CONDICIONES,
   condicionesDe,
@@ -330,37 +330,14 @@ export class Fase1Service {
     normativaLegal: string | null,
     user: UsuarioActual,
   ) {
-    const textos = normativasAdicionales(normativaLegal).map((t) => t.replace(/\s+/g, ' '));
+    const textos = normativasAdicionales(normativaLegal);
     if (textos.length === 0) return;
-
     const expediente = await this.prisma.expedienteContratacion.findUnique({
       where: { id: expedienteId },
       select: { enteId: true },
     });
     if (!expediente?.enteId) return;
-
-    const existentes = await this.prisma.normativaEnte.findMany({
-      where: { enteId: expediente.enteId, deletedAt: null },
-      select: { textoNormativaCompleto: true },
-    });
-    const vistas = new Set(existentes.map((n) => claveNormativa(n.textoNormativaCompleto)));
-    const nuevas: string[] = [];
-    for (const texto of textos) {
-      const clave = claveNormativa(texto);
-      if (vistas.has(clave)) continue;
-      vistas.add(clave);
-      nuevas.push(texto);
-    }
-    if (nuevas.length === 0) return;
-
-    await this.prisma.normativaEnte.createMany({
-      data: nuevas.map((texto) => ({
-        enteId: expediente.enteId,
-        textoNormativaCompleto: texto,
-        createdBy: user.id,
-        updatedBy: user.id,
-      })),
-    });
+    await registrarNormativasEnte(this.prisma, expediente.enteId, textos, user.id);
   }
 
   private async estadoDe(expedienteId: string, estadoField: string): Promise<EstadoMicromodulo> {
@@ -607,9 +584,4 @@ export class Fase1Service {
       throw new BadRequestException('Use el micromódulo de la Fase 1 de Contratación Directa');
     }
   }
-}
-
-/** Para comparar normativas sin que cuenten mayúsculas, acentos ni espacios. */
-function claveNormativa(texto: string): string {
-  return normalizarEtiqueta(texto).replace(/[.\s]+$/, '');
 }
