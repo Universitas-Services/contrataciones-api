@@ -11,6 +11,7 @@ import { ContratacionDirectaAcceso } from './contratacion-directa.acceso';
 import { MIME_DOCX } from './contratacion-directa.documento';
 import { nombreArchivoUtf8 } from '../compliance/compliance.util';
 import { USOS_ARCHIVO_FASE2, type UsoArchivoDirecta } from './contratacion-directa.reglas';
+import { esTerminalCd } from './avance-fases';
 
 const MB = 1024 * 1024;
 
@@ -77,18 +78,15 @@ export class ContratacionDirectaArchivos {
       .slice(0, 240);
     if (!nombre) throw new BadRequestException('El nombre del archivo no es válido');
     return this.acceso.transaccion(expedienteId, user, async (db, expediente) => {
-      if (['DESIERTO', 'ADJUDICADO', 'CONTRATADO', 'CERRADO'].includes(expediente.estatusProceso)) {
+      if (esTerminalCd(expediente.estatusProceso)) {
         throw new ConflictException(
           'Este expediente no admite archivos de preparación o evaluación',
         );
       }
       const estado = await db.contratacionDirecta.findUnique({ where: { expedienteId } });
-      if (USOS_ARCHIVO_FASE2.includes(uso)) {
-        if (!estado?.fase1CerradaAt || estado.fase2CerradaAt)
-          throw new ConflictException('La Fase 2 no está abierta');
-      } else if (estado?.fase1CerradaAt) {
-        throw new ConflictException('La Fase 1 ya fue cerrada');
-      }
+      // Las fases siguen editables después de cerrarlas (QA 14-12).
+      if (USOS_ARCHIVO_FASE2.includes(uso) && !estado?.fase1CerradaAt)
+        throw new ConflictException('Cierre la Fase 1 para cargar archivos de la Fase 2');
       return db.contratacionDirectaArchivo.create({
         data: {
           expedienteId,

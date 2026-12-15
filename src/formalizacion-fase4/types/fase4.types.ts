@@ -34,7 +34,10 @@ export interface OferenteFase4 {
   posicionPrelacion: string | null;
   puntuacionFinal: number | null;
   montoOfertaBs: number | null;
+  /** Directa: «día cero» de los lapsos; la del acuse si ya se cargó, si no la del oficio. */
   fechaNotificacion?: Date | null;
+  /** Directa: el oficio de notificación de la Fase 3 aún no tiene el acuse firmado. */
+  acusePendiente?: boolean;
   fechaVencimientoGarantias?: Date | null;
   fechaVencimientoFirmaContrato?: Date | null;
   estatus: EstatusOferenteFase4;

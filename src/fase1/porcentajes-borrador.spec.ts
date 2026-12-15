@@ -16,11 +16,17 @@ describe('Porcentajes a medio llenar en el borrador (QA 26/11)', () => {
 
   it.each([
     ['porcentajeFielCumplimiento', AspectosGeneralesDto],
-    ['porcentajeResponsabilidadSocial', AspectosGeneralesDto],
     ['porcentajeGarantiaLaboral', ActividadesPreviasDto],
   ] as const)('el borrador acepta %s fuera del rango legal', (campo, Dto) => {
     expect(errores(Dto, { [campo]: 0.21 })).toEqual([]);
     expect(errores(Dto, { [campo]: 50 })).toEqual([]);
+  });
+
+  it('el CRS a medio llenar cabe en el tope del 3 % (QA 14-12)', () => {
+    expect(errores(AspectosGeneralesDto, { porcentajeResponsabilidadSocial: 0.03 })).toEqual([]);
+    expect(errores(AspectosGeneralesDto, { porcentajeResponsabilidadSocial: 50 })).toEqual([
+      'porcentajeResponsabilidadSocial',
+    ]);
   });
 
   it.each([-1, 100.01, 1000])('el borrador rechaza %s (no cabe como porcentaje)', (valor) => {

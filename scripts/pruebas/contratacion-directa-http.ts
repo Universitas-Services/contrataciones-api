@@ -81,6 +81,7 @@ interface Adjudicacion {
     rnc: string | null;
     gastosAdministrativos: number | null;
     decaimiento: { decaido: boolean; readjudicado: boolean };
+    acuse?: { pendiente: boolean; fechaEfectiva: string | null };
   }[];
   fase2CerradaAt: string | null;
   fase1: { porcentajeFielCumplimiento: number | null; plazoEjecucion: string | null };
@@ -88,6 +89,7 @@ interface Adjudicacion {
   gates: {
     faseHabilitada: boolean;
     puedeCerrar: boolean;
+    puedeCargarAcuse?: boolean;
     puedeDeclararDesierto: boolean;
     puedeEmitirInforme: boolean;
   };
@@ -106,6 +108,7 @@ interface Formalizacion {
     evaluacionId: string;
     estatus: string;
     fechaNotificacion: string | null;
+    acusePendiente?: boolean;
     puedeDeclararDecaimiento: boolean;
     renglones?: number[];
   }[];
@@ -247,6 +250,17 @@ async function preparar(
   for (const [modulo, datos] of Object.entries(modulos)) {
     await http('PUT', `${cd}/fase-1/modulos/${modulo}`, { estado: 'COMPLETADO', datos });
   }
+  // La cláusula arrastrada al modelo de contrato se ve con los datos del expediente (QA 14-12).
+  const vista = await http<{ cuerpoHtml: string }>(
+    'POST',
+    `${cd}/fase-1/modelo-contrato/resolver`,
+    {
+      cuerpoHtml:
+        '<p>Objeto: {desc_objeto_contratacion_cd}. CRS: {porcentaje_responsabilidad_social_cd}%.</p>',
+    },
+  );
+  assert.match(vista.cuerpoHtml, /data-resolved="true"/, 'resolver: las marcas quedan resueltas');
+  assert.doesNotMatch(vista.cuerpoHtml, /\{desc_objeto_contratacion_cd\}/);
   await http('POST', `${cd}/fase-1/presupuesto`, presupuestoDirecta);
   // El presupuesto se devuelve sin IVA, con el IVA del 16 % y con el total (MM7).
   const { presupuesto, modulos: leidos } = await http<{
@@ -263,11 +277,19 @@ async function preparar(
   assert.equal(presupuesto.total, Math.round((presupuesto.subtotal + presupuesto.iva) * 100) / 100);
   let invitados: Invitado[] = [];
   for (let i = 1; i <= numeroInvitados; i++) {
-    ({ invitados } = await http<Preparacion>(
-      'POST',
-      `${cd}/fase-1/invitados`,
-      datosInvitadoDirecta(soporte, i),
-    ));
+    const guardado = await http<
+      Preparacion & { registroProveedor: { id: string; yaExistia: boolean } | null }
+    >('POST', `${cd}/fase-1/invitados`, datosInvitadoDirecta(soporte, i));
+    invitados = guardado.invitados;
+    // El invitado nuevo queda en el Registro de Proveedores, como en CA (QA 14-12).
+    const registro = guardado.registroProveedor;
+    assert(registro?.id, 'el invitado debe quedar en el Registro de Proveedores');
+    const proveedor = await prisma.proveedor.findUniqueOrThrow({ where: { id: registro.id } });
+    assert.equal(proveedor.rif, `J-10000000-${i}`);
+    const enlazado = await prisma.contratacionDirectaInvitado.findFirstOrThrow({
+      where: { expedienteId: id, rif: proveedor.rif, deletedAt: null },
+    });
+    assert.equal(enlazado.proveedorId, registro.id);
   }
   for (const tipo of ['ACTIVIDADES_PREVIAS', 'PUNTO_CUENTA', 'CONDICIONES', 'ACTA_INICIO']) {
     const { documentos } = await http<Preparacion>('POST', `${cd}/fase-1/documentos/${tipo}`, {});
@@ -695,6 +717,35 @@ async function main() {
     'Prelación al terminar la evaluación, sin el descalificado',
   );
   await http('POST', `${cd}/fase-2/cerrar`);
+  // Las fases no quedan en solo lectura al avanzar (QA 14-12).
+  assert((await http<Preparacion>('POST', `${cd}/fase-1/cerrar`)).cerrada, 'cerrar es idempotente');
+  await http('DELETE', `${cd}/fase-1/invitados/${invitados[2].id}`, undefined, 409);
+  await http('POST', `${cd}/fase-1/presupuesto`, presupuestoDirecta, 409);
+  // Volver a evaluar con la Fase 2 finalizada la reabre; al finalizarla de nuevo se regenera la
+  // prelación.
+  const reevaluada = await http<Evaluacion>('PUT', `${rutaTercero}/evaluacion/LEGAL`, {
+    ...dictamenesDirecta.LEGAL,
+    respuestas: { rif: false },
+    observaciones: 'No consignó el RIF vigente',
+    borrador: true,
+  });
+  assert.equal(reevaluada.cerrada, false, 'la Fase 2 vuelve a quedar en curso');
+  assert(
+    reevaluada.invitados.every((i) => i.prelacion == null),
+    'prelación sin el pendiente',
+  );
+  await http('PUT', `${rutaTercero}/evaluacion/LEGAL`, {
+    ...dictamenesDirecta.LEGAL,
+    respuestas: { rif: false },
+    observaciones: 'No consignó el RIF vigente',
+  });
+  const refinalizada = await http<Evaluacion>('POST', `${cd}/fase-2/cerrar`);
+  assert.equal(refinalizada.cerrada, true);
+  assert.deepEqual(
+    invitados.map((i) => refinalizada.invitados.find((x) => x.id === i.id)?.prelacion),
+    [2, 1, null],
+    'prelación regenerada',
+  );
   const fase2 = await http<{ invitados: Invitado[] }>('GET', `${cd}/fase-2`);
   const primero = fase2.invitados.find((i) => i.id === invitados[1].id)!.evaluacionId;
   const segundo = fase2.invitados.find((i) => i.id === invitados[0].id)!.evaluacionId;
@@ -719,6 +770,9 @@ async function main() {
   });
   const conRnc = await http<Adjudicacion>('GET', `${cd}/fase-3`);
   assert.equal(conRnc.oferentes.find((o) => o.evaluacionId === primero)?.rnc, 'EN_TRAMITE');
+  // Con dictámenes en la Fase 3, lo evaluado en la Fase 2 queda fijo.
+  await http('PUT', `${rutaTercero}/evaluacion/LEGAL`, dictamenesDirecta.LEGAL, 409);
+  await http('PUT', `${rutaTercero}/recepcion`, recepcionDirecta(850), 409);
   await http('POST', `${cd}/fase-3/documentos/informe`, {
     numero: `INF-${marca}`,
     fecha: '2026-11-12',
@@ -779,14 +833,45 @@ async function main() {
       .filter((l) => /(?<!_)________(?!_)/.test(l) && !l.includes('Tasa BCV'));
     assert(!blancos.length, `Informe 3.1: datos en blanco\n${blancos.join('\n')}`);
   }
-  assert(!notificado.gates.puedeCerrar);
+  // El acuse no es requisito para la Fase 4: el oficio se firma en físico (QA 14-12).
+  assert(notificado.gates.puedeCerrar);
   assert(!(await http<Formalizacion>('GET', f4)).gates.faseHabilitada);
+  const cerrada = await http<Adjudicacion>('POST', `${cd}/fase-3/cerrar`);
+  assert(cerrada.cerradaAt);
+  assert(cerrada.gates.puedeCargarAcuse);
+  // El Panel de Expedientes recibe la fase en curso de CD para el porcentaje (QA 14-12).
+  const { data: detalle } = await http<{ data: { codigoNomenclatura: string } }>(
+    'GET',
+    `/expedientes/${id}`,
+  );
+  const listado = await http<{
+    data: { id: string; avanceDirecta?: { fase: number; contratoGenerado: boolean } }[];
+  }>('GET', `/expedientes?search=${encodeURIComponent(detalle.codigoNomenclatura)}&limit=50`);
+  assert.deepEqual(
+    listado.data.find((e) => e.id === id)?.avanceDirecta?.fase,
+    4,
+    'listado: con la Fase 3 cerrada va en la Fase 4',
+  );
+  const ganadorSinAcuse = cerrada.oferentes.find((o) => o.evaluacionId === primero);
+  assert.equal(ganadorSinAcuse?.acuse?.pendiente, true);
+  let fase4Cd = await http<Formalizacion>('GET', f4);
+  assert(fase4Cd.gates.faseHabilitada);
+  let enFase4 = fase4Cd.oferentes.find((o) => o.evaluacionId === primero);
+  assert.equal(enFase4?.acusePendiente, true);
+  assert.equal(enFase4?.fechaNotificacion?.slice(0, 10), '2026-11-14', 'día cero = oficio');
   await http(
     'POST',
     `${cd}/fase-3/notificaciones/${primero}/acuse`,
     archivo(pdf, { fecha: manana }),
     400,
   );
+  await http(
+    'POST',
+    `${cd}/fase-3/notificaciones/${primero}/acuse`,
+    archivo(pdf, { fecha: '2026-11-13' }),
+    400,
+  );
+  // Con la Fase 3 cerrada, el acuse se carga cuando la empresa lo devuelve firmado.
   const acuse = await http<Adjudicacion>(
     'POST',
     `${cd}/fase-3/notificaciones/${primero}/acuse`,
@@ -799,7 +884,10 @@ async function main() {
     await http<Buffer>('GET', `${cd}/documentos/${aviso.acuseId}`),
     Buffer.from(pdf),
   );
-  await http('POST', `${cd}/fase-3/cerrar`);
+  fase4Cd = await http<Formalizacion>('GET', f4);
+  enFase4 = fase4Cd.oferentes.find((o) => o.evaluacionId === primero);
+  assert.equal(enFase4?.acusePendiente, false);
+  assert.equal(enFase4?.fechaNotificacion?.slice(0, 10), '2026-11-16', 'día cero = acuse');
   // Sin contrato generado no se puede cerrar el procedimiento.
   await http('POST', `${f4}/cerrar`, undefined, 400);
 

@@ -59,10 +59,19 @@ describe('QA 4 — porcentajes con límites legales', () => {
     expect(await erroresDe(ActividadesPreviasDto, { porcentajeGarantiaLaboral: 11 })).toEqual([]);
     expect(
       await erroresDe(AspectosGeneralesDto, {
-        porcentajeResponsabilidadSocial: 4,
+        porcentajeResponsabilidadSocial: 0.03,
         porcentajeFielCumplimiento: 19,
       }),
     ).toEqual([]);
+  });
+
+  it('el CRS tiene el tope legal del 3 % también en el borrador (QA 14-12)', async () => {
+    expect(await erroresDe(AspectosGeneralesDto, { porcentajeResponsabilidadSocial: 3 })).toEqual(
+      [],
+    );
+    expect(await erroresDe(AspectosGeneralesDto, { porcentajeResponsabilidadSocial: 4 })).toEqual([
+      'porcentajeResponsabilidadSocial',
+    ]);
   });
 
   it('el DTO del borrador rechaza lo que no cabe como porcentaje', async () => {

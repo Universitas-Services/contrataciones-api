@@ -13,7 +13,6 @@ import { documentoDirectaSelect, guardarDocumentoDirecta } from './contratacion-
 import {
   DOCUMENTOS_DESIERTO,
   ETAPAS_DIRECTA,
-  assertFaseModificable,
   cierreRecepcion,
   criteriosEvaluacion,
   exigirDesiertoTrasRecepcion,
@@ -43,6 +42,7 @@ import {
 } from './documentos/fase2-documentos.mapper';
 import { renderizarPlantillaDirecta } from './documentos/plantilla-directa';
 import { conModelosRecaudo } from './modelos-recaudo-directa';
+import { esTerminalCd, exigirSinAdjudicacion } from './avance-fases';
 
 const POSICIONES = [
   'Primera',
@@ -120,13 +120,8 @@ export class Fase2DirectaService {
     const fase1Cerrada = Boolean(config?.fase1CerradaAt);
     const cerrada = Boolean(config?.fase2CerradaAt);
     const desierto = config?.desiertoFase2 ?? null;
-    const puedeModificar =
-      fase1Cerrada &&
-      !cerrada &&
-      !desierto &&
-      !['ANULADO', 'DESIERTO', 'ADJUDICADO', 'CONTRATADO', 'CERRADO'].includes(
-        expediente.estatusProceso,
-      );
+    // Finalizar la evaluación marca el avance, pero la Fase 2 sigue editable (QA 14-12).
+    const puedeModificar = fase1Cerrada && !desierto && !esTerminalCd(expediente.estatusProceso);
     const procesados = expedientesProcesados(invitados);
     const hayCalificados = invitados.some((i) => i.resultado === 'CALIFICADO');
     const huboOferta = invitados.some((i) => i.estadoRecepcion === 'RECIBIDA');
@@ -152,7 +147,9 @@ export class Fase2DirectaService {
       // La causal 1 solo procede vencido el lapso de recepción (MAN-41).
       cierreRecepcion: cierre,
       recepcionVencida: recepcionVencida(cierre),
-      puedeAvanzar: puedeModificar && procesados && hayCalificados,
+      puedeAvanzar: puedeModificar && !cerrada && procesados && hayCalificados,
+      /** Todos procesados y al menos un calificado: lo que exige finalizar la evaluación. */
+      evaluacionCompleta: procesados && hayCalificados,
     };
   }
 
@@ -168,6 +165,7 @@ export class Fase2DirectaService {
       if (Object.values(dictamenes(invitado)).some((v) => v.resultado)) {
         throw new ConflictException('La recepción ya está vinculada a una evaluación confirmada');
       }
+      await exigirSinAdjudicacion(db, expedienteId, 'cambiar la recepción');
       const estadoRecepcion = opcion(datos, 'estado', ['RECIBIDA', 'DECLINADA', 'NO_RESPONDIO']);
       const recepcion =
         estadoRecepcion === 'RECIBIDA'
@@ -195,7 +193,7 @@ export class Fase2DirectaService {
           data: { estatusProceso: 'EN_EVALUACION', updatedBy: user.id },
         });
       }
-      return this.leerEstado(db, expediente);
+      return this.reabrirSiNoAvanza(db, expediente, user.id);
     });
   }
 
@@ -214,11 +212,18 @@ export class Fase2DirectaService {
       if (invitado.estadoRecepcion !== 'RECIBIDA' || !invitado.evaluacionId) {
         throw new ConflictException('Registre una oferta recibida para iniciar la evaluación');
       }
-      const evaluacion = dictamenes(invitado);
-      if (evaluacion[etapa]?.resultado || invitado.resultado !== 'PENDIENTE') {
-        throw new ConflictException('El dictamen de esta etapa ya fue confirmado');
-      }
+      const confirmada = dictamenes(invitado);
+      // Volver a evaluar una etapa confirmada (QA 14-12) descarta las etapas siguientes y
+      // regenera la prelación; no procede si la Fase 3 ya dictaminó.
+      const reevaluacion = !!confirmada[etapa]?.resultado || invitado.resultado !== 'PENDIENTE';
+      if (reevaluacion) await exigirSinAdjudicacion(db, expedienteId, 'volver a evaluar');
       const indice = ETAPAS_DIRECTA.indexOf(etapa);
+      const posteriores = ETAPAS_DIRECTA.slice(indice + 1);
+      const evaluacion = Object.fromEntries(
+        Object.entries(confirmada).filter(
+          ([clave]) => !posteriores.includes(clave as EtapaDirecta),
+        ),
+      ) as typeof confirmada;
       if (
         !ETAPAS_DIRECTA.slice(0, indice).every(
           (anterior) => evaluacion[anterior]?.resultado === 'CUMPLE',
@@ -327,6 +332,40 @@ export class Fase2DirectaService {
           updatedBy: user.id,
         },
       });
+      // Las etapas descartadas por una reevaluación dejan de contar en el resultado compartido.
+      const descartadas = reevaluacion
+        ? Object.assign(
+            {},
+            ...posteriores.map(
+              (anterior) =>
+                ({
+                  LEGAL: { oferenteCalificadoLegal: null, justificacionCalificadoLegal: null },
+                  FINANCIERA: {
+                    oferenteCalificadoFinanciera: null,
+                    justificacionCalificadaFinanciera: null,
+                  },
+                  TECNICA: {
+                    oferenteCalificadoTecnica: null,
+                    justificacionCalificadoTecnica: null,
+                  },
+                  ECONOMICA: {},
+                })[anterior],
+            ),
+          )
+        : {};
+      if (borrador && reevaluacion) {
+        await db.evaluacionResultados.update({
+          where: { id: invitado.evaluacionId },
+          data: {
+            ...descartadas,
+            hubResultadoFinal: null,
+            oferenteCalificado: null,
+            motivoDescalificacion: null,
+            updatedBy: user.id,
+          },
+        });
+        await this.recalcularPrelacion(db, expedienteId);
+      }
       if (!borrador) {
         const resultadoCompartido = resultado === 'PENDIENTE' ? null : resultado.toLowerCase();
         const datosPorEtapa = {
@@ -344,6 +383,7 @@ export class Fase2DirectaService {
         await db.evaluacionResultados.update({
           where: { id: invitado.evaluacionId },
           data: {
+            ...descartadas,
             ...datosPorEtapa,
             hubResultadoFinal: resultadoCompartido,
             oferenteCalificado: resultado === 'PENDIENTE' ? null : cumple,
@@ -353,7 +393,7 @@ export class Fase2DirectaService {
         });
         await this.recalcularPrelacion(db, expedienteId);
       }
-      return this.leerEstado(db, expediente);
+      return this.reabrirSiNoAvanza(db, expediente, user.id);
     });
   }
 
@@ -361,6 +401,7 @@ export class Fase2DirectaService {
     return this.acceso.transaccion(expedienteId, user, async (db, expediente) => {
       await this.configEditable(db, expediente);
       const estado = await this.leerEstado(db, expediente);
+      if (estado.cerrada) return estado;
       if (!estado.puedeAvanzar) {
         throw new ConflictException(
           'Procese a todos los invitados y confirme al menos una oferta calificada',
@@ -374,9 +415,29 @@ export class Fase2DirectaService {
     });
   }
 
+  /**
+   * Si un cambio hecho con la evaluación ya finalizada deja de cumplir lo que exige finalizarla
+   * (todos procesados y al menos un calificado), la Fase 2 vuelve a quedar en curso y hay que
+   * finalizarla de nuevo para regenerar la prelación.
+   */
+  private async reabrirSiNoAvanza(
+    db: Prisma.TransactionClient,
+    expediente: ExpedienteDirecta,
+    userId: string,
+  ) {
+    const estado = await this.leerEstado(db, expediente);
+    if (!estado.cerrada || estado.evaluacionCompleta) return estado;
+    await db.contratacionDirecta.update({
+      where: { expedienteId: expediente.id },
+      data: { fase2CerradaAt: null, updatedBy: userId },
+    });
+    return this.leerEstado(db, expediente);
+  }
+
   async declararDesierto(expedienteId: string, datos: DatosDirecta, user: UsuarioActual) {
     return this.acceso.transaccion(expedienteId, user, async (db, expediente) => {
       await this.configEditable(db, expediente);
+      await exigirSinAdjudicacion(db, expedienteId, 'declarar desierta la Fase 2');
       const estado = await this.leerEstado(db, expediente);
       const causal = numero(datos, 'causal', 1, 3, true);
       if (causal !== 3 && estado.causalSugerida !== causal) {
@@ -572,8 +633,7 @@ export class Fase2DirectaService {
     });
     if (!config?.fase1CerradaAt)
       throw new ConflictException('Cierre la Fase 1 para registrar la recepción y evaluación');
-    assertFaseModificable(config.fase2CerradaAt, 2);
-    if (['DESIERTO', 'ADJUDICADO', 'CONTRATADO', 'CERRADO'].includes(expediente.estatusProceso)) {
+    if (config.desiertoFase2 || esTerminalCd(expediente.estatusProceso)) {
       throw new ConflictException('Este expediente no se puede modificar en la Fase 2');
     }
     return config.modulos as ModulosDirecta;

@@ -86,9 +86,9 @@ export class AspectosGeneralesDto {
   @IsOptional()
   @IsNumber()
   @Type(() => Number)
-  // El borrador acepta de 0 a 100: el rango legal se valida al completar (QA 26/11).
-  @Min(0, { message: 'El porcentaje de CRS debe estar entre 0 y 100' })
-  @Max(100, { message: 'El porcentaje de CRS debe estar entre 0 y 100' })
+  // Tope legal del 3 % también en el borrador, como en CD (QA 14-12).
+  @Min(0, { message: 'El porcentaje de CRS debe estar entre 0 y 3 (Art. 31 LCP)' })
+  @Max(3, { message: 'El porcentaje de CRS debe estar entre 0 y 3 (Art. 31 LCP)' })
   porcentajeResponsabilidadSocial?: number;
 
   @ApiPropertyOptional()
