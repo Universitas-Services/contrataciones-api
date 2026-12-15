@@ -23,6 +23,7 @@ import {
 } from './documentos/fase3-documentos.mapper';
 import { renderizarPlantillaDirecta } from './documentos/plantilla-directa';
 import { CAUSAS_DESIERTO_DIRECTA } from './fase2-directa.service';
+import { datosContratoDirecta } from '../formalizacion-fase4/directa.util';
 import type {
   CaracterDirectaDto,
   DesiertoFase3DirectaDto,
@@ -198,12 +199,22 @@ export class Fase3DirectaService {
     const puedeEmitirResolucion =
       puedeEmitirInforme && !!documento('informe') && (!requiereComision || !!documento('opinion'));
     const puedeNotificar = puedeEmitirResolucion && !!documento('resolucion');
+    // El acuse firmado no es requisito para pasar a la Fase 4: el oficio queda en blanco para
+    // la firma física y el acuse se carga cuando la empresa lo devuelva (QA 14-12).
     const puedeCerrar =
       puedeNotificar &&
-      ganadores.every((o) => {
-        const aviso = avisoAdjudicacionDirecta(documentos, o.evaluacionId);
-        return !!aviso?.acuseId && !!aviso.fechaEfectiva;
-      });
+      ganadores.every((o) => !!avisoAdjudicacionDirecta(documentos, o.evaluacionId));
+    const puedeCargarAcuse =
+      faseHabilitada && !!documento('resolucion') && expediente.estatusProceso !== 'CERRADO';
+    const acuseDe = (evaluacionId: string) => {
+      const aviso = avisoAdjudicacionDirecta(documentos, evaluacionId);
+      return {
+        notificacionEmitida: !!aviso,
+        pendiente: !!aviso && !aviso.acuseId,
+        fechaNotificacion: aviso?.fecha ?? null,
+        fechaEfectiva: aviso?.acuseId ? (aviso.fechaEfectiva ?? null) : null,
+      };
+    };
     const puedeDeclararDesierto =
       disponible &&
       caracter === 'PARCIAL' &&
@@ -226,7 +237,9 @@ export class Fase3DirectaService {
       },
       requiereGarantiaLaboral: fase1?.requiereGarantiaLaboral ?? false,
       cerradaAt,
-      oferentes,
+      oferentes: oferentes.map((o) =>
+        o.dictamen?.adjudicado ? { ...o, acuse: acuseDe(o.evaluacionId) } : o,
+      ),
       items: items.map((i) => ({
         id: i.id,
         descripcion: i.descripcionItem,
@@ -244,6 +257,7 @@ export class Fase3DirectaService {
         puedeEmitirOpinion,
         puedeEmitirResolucion,
         puedeNotificar,
+        puedeCargarAcuse,
         puedeCerrar,
         puedeDeclararDesierto,
       },
@@ -719,11 +733,22 @@ export class Fase3DirectaService {
     await this.acceso.transaccion(expedienteId, user, async (tx, expediente) => {
       const actual = await this.estado(tx, expediente);
       const aviso = avisoAdjudicacionDirecta(actual.documentos, evaluacionId);
-      if (!actual.gates.puedeNotificar || !aviso) {
+      // Se puede cargar con la Fase 3 cerrada, ya en la Fase 4 (QA 14-12).
+      if (!actual.gates.puedeCargarAcuse || !aviso) {
         throw new ConflictException('Emita la notificación antes de registrar el acuse.');
       }
       if (fecha < aviso.fecha)
         throw new BadRequestException('El acuse no puede preceder al oficio.');
+      const contrato = await tx.contratoFase4.findFirst({
+        where: { expedienteId, evaluacionId, estado: 'GENERADO', deletedAt: null },
+        select: { datosDirecta: true },
+      });
+      const firma = contrato && datosContratoDirecta(contrato.datosDirecta).fechaFirma;
+      if (firma && fecha > firma) {
+        throw new BadRequestException(
+          `El acuse no puede ser posterior a la firma del contrato (${firma.split('-').reverse().join('/')}).`,
+        );
+      }
       const invitado = await tx.contratacionDirectaInvitado.findFirst({
         where: { expedienteId, evaluacionId },
         select: { id: true },
@@ -902,7 +927,7 @@ export class Fase3DirectaService {
       if (actual.cerradaAt) return;
       if (!actual.gates.puedeCerrar) {
         throw new ConflictException(
-          'Complete la resolución y adjunte los acuses firmados de todos los adjudicados.',
+          'Emita la resolución y la notificación de todos los adjudicados.',
         );
       }
       await tx.contratacionDirectaFase3.update({

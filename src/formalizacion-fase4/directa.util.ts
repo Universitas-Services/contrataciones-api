@@ -30,7 +30,16 @@ export function notificacionEfectivaDirecta(
   if (ultima)
     return ultima.acuseSubsiguienteDirectaId ? ultima.fechaEfectivaSubsiguienteDirecta : null;
   const aviso = avisoAdjudicacionDirecta(documentosFase3Directa(documentos), evaluacionId);
-  return aviso?.acuseId ? fechaDirecta(aviso.fechaEfectiva) : null;
+  if (!aviso) return null;
+  // «Día cero» de la Fase 4: la recepción del acuse si ya se cargó; si no, la fecha del
+  // oficio de notificación (micromódulo 3.3), que queda en blanco para la firma física.
+  return fechaDirecta(aviso.acuseId ? aviso.fechaEfectiva : aviso.fecha);
+}
+
+/** El oficio de notificación de la Fase 3 está emitido pero aún sin acuse firmado. */
+export function acusePendienteDirecta(documentos: unknown, evaluacionId: string): boolean {
+  const aviso = avisoAdjudicacionDirecta(documentosFase3Directa(documentos), evaluacionId);
+  return !!aviso && !aviso.acuseId;
 }
 
 export function datosContratoDirecta(value: unknown): DatosContratoDirectaDto {
@@ -190,7 +199,7 @@ export function exigirContratoDirectaCompleto(
   const firma = fechaDirecta(datos.fechaFirma);
   const consulta = fechaDirecta(datos.fechaConsultaRnc);
   if (!fechaNotificacion)
-    throw new BadRequestException('Falta el acuse efectivo de la adjudicación.');
+    throw new BadRequestException('Falta la notificación de la adjudicación.');
   if (!datos.numeroContrato || !firma)
     throw new BadRequestException('Indique el número y la fecha de firma.');
   if (datos.rncHabilitado !== true || !consulta) {

@@ -221,13 +221,14 @@ export class DecaimientoService {
       const fechaRegistrada = estado.oferentes.find(
         (o) => o.evaluacionId === ciclo.infractorEvaluacionId,
       )?.fechaNotificacion;
-      // Viene precargada con la del acuse y es editable, pero no puede ser anterior a ella.
+      // Viene precargada con la del acuse (o, sin acuse, la del oficio del 3.3) y es
+      // editable, pero no puede ser anterior a ella.
       if (!fechaRegistrada) {
-        throw new BadRequestException('Registre el acuse de la notificación de adjudicación.');
+        throw new BadRequestException('Emita la notificación de adjudicación en la Fase 3.');
       }
       if (fechaNotificacion < fechaRegistrada) {
         throw new BadRequestException(
-          'fechaNotificacionAdjudicacionIncumplidor: no puede ser anterior a la fecha efectiva del acuse de adjudicación.',
+          'fechaNotificacionAdjudicacionIncumplidor: no puede ser anterior a la notificación de la adjudicación.',
         );
       }
     }

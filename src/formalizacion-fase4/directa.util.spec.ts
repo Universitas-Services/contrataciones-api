@@ -3,6 +3,7 @@ import {
   exigirContratoDirectaCompleto,
   fechaDirecta,
   notificacionEfectivaDirecta,
+  acusePendienteDirecta,
   reservasDirectaParcial,
   tokensContratoDirecta,
   variablesContratoDirecta,
@@ -32,8 +33,10 @@ describe('Formalización de Contratación Directa', () => {
     expect(montoFielCumplimiento(116, 10, true)).toBeCloseTo(11.6);
     expect(montoFielCumplimiento(116, 10)).toBeCloseTo(13.456);
   });
-  it('exige fecha efectiva con acuse, orden cronológico y habilitación RNC', () => {
-    expect(() => exigirContratoDirectaCompleto(datos, null, [])).toThrow('acuse');
+  it('exige la notificación, orden cronológico y habilitación RNC', () => {
+    expect(() => exigirContratoDirectaCompleto(datos, null, [])).toThrow(
+      'notificación de la adjudicación',
+    );
     expect(() =>
       exigirContratoDirectaCompleto({ ...datos, rncHabilitado: false }, notificacion, []),
     ).toThrow('RNC');
@@ -118,6 +121,20 @@ describe('Formalización de Contratación Directa', () => {
         },
       ]),
     ).toEqual(fechaDirecta('2026-11-19'));
+  });
+
+  it('sin acuse de la Fase 3 el día cero es la fecha del oficio de notificación (QA 14-12)', () => {
+    const sinAcuse = [{ tipo: 'notificacion', evaluacionId: 'A', fecha: '2026-11-14' }];
+    expect(notificacionEfectivaDirecta(sinAcuse, 'A', [])).toEqual(fechaDirecta('2026-11-14'));
+    expect(acusePendienteDirecta(sinAcuse, 'A')).toBe(true);
+    const conAcuse = [{ ...sinAcuse[0], acuseId: 'acuse-a', fechaEfectiva: '2026-11-16' }];
+    expect(notificacionEfectivaDirecta(conAcuse, 'A', [])).toEqual(notificacion);
+    expect(acusePendienteDirecta(conAcuse, 'A')).toBe(false);
+    expect(notificacionEfectivaDirecta([], 'A', [])).toBeNull();
+    expect(acusePendienteDirecta([], 'A')).toBe(false);
+    expect(() => exigirContratoDirectaCompleto(datos, null, [])).toThrow(
+      'Falta la notificación de la adjudicación',
+    );
   });
 
   it('solo admite una reserva que pueda asumir todos los lotes afectados', () => {

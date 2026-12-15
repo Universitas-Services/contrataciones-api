@@ -81,6 +81,7 @@ interface Adjudicacion {
     rnc: string | null;
     gastosAdministrativos: number | null;
     decaimiento: { decaido: boolean; readjudicado: boolean };
+    acuse?: { pendiente: boolean; fechaEfectiva: string | null };
   }[];
   fase2CerradaAt: string | null;
   fase1: { porcentajeFielCumplimiento: number | null; plazoEjecucion: string | null };
@@ -88,6 +89,7 @@ interface Adjudicacion {
   gates: {
     faseHabilitada: boolean;
     puedeCerrar: boolean;
+    puedeCargarAcuse?: boolean;
     puedeDeclararDesierto: boolean;
     puedeEmitirInforme: boolean;
   };
@@ -106,6 +108,7 @@ interface Formalizacion {
     evaluacionId: string;
     estatus: string;
     fechaNotificacion: string | null;
+    acusePendiente?: boolean;
     puedeDeclararDecaimiento: boolean;
     renglones?: number[];
   }[];
@@ -779,14 +782,32 @@ async function main() {
       .filter((l) => /(?<!_)________(?!_)/.test(l) && !l.includes('Tasa BCV'));
     assert(!blancos.length, `Informe 3.1: datos en blanco\n${blancos.join('\n')}`);
   }
-  assert(!notificado.gates.puedeCerrar);
+  // El acuse no es requisito para la Fase 4: el oficio se firma en físico (QA 14-12).
+  assert(notificado.gates.puedeCerrar);
   assert(!(await http<Formalizacion>('GET', f4)).gates.faseHabilitada);
+  const cerrada = await http<Adjudicacion>('POST', `${cd}/fase-3/cerrar`);
+  assert(cerrada.cerradaAt);
+  assert(cerrada.gates.puedeCargarAcuse);
+  const ganadorSinAcuse = cerrada.oferentes.find((o) => o.evaluacionId === primero);
+  assert.equal(ganadorSinAcuse?.acuse?.pendiente, true);
+  let fase4Cd = await http<Formalizacion>('GET', f4);
+  assert(fase4Cd.gates.faseHabilitada);
+  let enFase4 = fase4Cd.oferentes.find((o) => o.evaluacionId === primero);
+  assert.equal(enFase4?.acusePendiente, true);
+  assert.equal(enFase4?.fechaNotificacion?.slice(0, 10), '2026-11-14', 'día cero = oficio');
   await http(
     'POST',
     `${cd}/fase-3/notificaciones/${primero}/acuse`,
     archivo(pdf, { fecha: manana }),
     400,
   );
+  await http(
+    'POST',
+    `${cd}/fase-3/notificaciones/${primero}/acuse`,
+    archivo(pdf, { fecha: '2026-11-13' }),
+    400,
+  );
+  // Con la Fase 3 cerrada, el acuse se carga cuando la empresa lo devuelve firmado.
   const acuse = await http<Adjudicacion>(
     'POST',
     `${cd}/fase-3/notificaciones/${primero}/acuse`,
@@ -799,7 +820,10 @@ async function main() {
     await http<Buffer>('GET', `${cd}/documentos/${aviso.acuseId}`),
     Buffer.from(pdf),
   );
-  await http('POST', `${cd}/fase-3/cerrar`);
+  fase4Cd = await http<Formalizacion>('GET', f4);
+  enFase4 = fase4Cd.oferentes.find((o) => o.evaluacionId === primero);
+  assert.equal(enFase4?.acusePendiente, false);
+  assert.equal(enFase4?.fechaNotificacion?.slice(0, 10), '2026-11-16', 'día cero = acuse');
   // Sin contrato generado no se puede cerrar el procedimiento.
   await http('POST', `${f4}/cerrar`, undefined, 400);
 

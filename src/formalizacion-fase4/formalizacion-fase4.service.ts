@@ -31,6 +31,7 @@ import {
   exigirContratoDirectaCompleto,
   fechaDirecta,
   notificacionEfectivaDirecta,
+  acusePendienteDirecta,
   prepararDatosContratoDirecta,
   reservasDirectaParcial,
   tokensContratoDirecta,
@@ -309,6 +310,10 @@ export class FormalizacionFase4Service {
           alcance: alcanceDe(e.id, e.dictamenAdjudicacion, ciclosCerrados),
           ...(expediente.esDirecta && {
             fechaNotificacion,
+            acusePendiente: acusePendienteDirecta(
+              expediente.contratacionDirectaFase3?.documentos,
+              e.id,
+            ),
             ...(fechaNotificacion
               ? calcularVencimientos(fechaNotificacion, feriados)
               : { fechaVencimientoGarantias: null, fechaVencimientoFirmaContrato: null }),
