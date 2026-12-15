@@ -30,6 +30,7 @@ import {
   marcarDesactualizados,
 } from '../common/utils/documentos-dependientes.util';
 import { huboCambios } from '../fase1/invalidacion-documentos.util';
+import { avanceDirecta } from './avance-directa.util';
 
 @Injectable()
 export class ExpedienteContratacionService {
@@ -435,6 +436,13 @@ export class ExpedienteContratacionService {
             unidadUsuaria: true,
             autoridad: true,
             cronograma: true,
+            contratacionDirecta: { select: { fase1CerradaAt: true, fase2CerradaAt: true } },
+            contratacionDirectaFase3: { select: { cerradaAt: true } },
+            contratosFase4: {
+              where: { estado: 'GENERADO', deletedAt: null },
+              select: { id: true },
+              take: 1,
+            },
           },
           skip,
           take: limit,
@@ -445,7 +453,19 @@ export class ExpedienteContratacionService {
 
       return {
         message: 'Expedientes obtenidos exitosamente',
-        data,
+        data: data.map(
+          ({ contratacionDirecta, contratacionDirectaFase3, contratosFase4, ...expediente }) => ({
+            ...expediente,
+            ...(expediente.modalidad?.modalidadSeleccion === 'ADJUDICACION_DIRECTA' && {
+              avanceDirecta: avanceDirecta(
+                !!expediente.cronograma,
+                contratacionDirecta,
+                contratacionDirectaFase3?.cerradaAt ?? null,
+                contratosFase4.length > 0,
+              ),
+            }),
+          }),
+        ),
         meta: {
           total,
           page,

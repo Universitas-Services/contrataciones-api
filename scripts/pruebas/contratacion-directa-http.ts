@@ -828,6 +828,19 @@ async function main() {
   const cerrada = await http<Adjudicacion>('POST', `${cd}/fase-3/cerrar`);
   assert(cerrada.cerradaAt);
   assert(cerrada.gates.puedeCargarAcuse);
+  // El Panel de Expedientes recibe la fase en curso de CD para el porcentaje (QA 14-12).
+  const { data: detalle } = await http<{ data: { codigoNomenclatura: string } }>(
+    'GET',
+    `/expedientes/${id}`,
+  );
+  const listado = await http<{
+    data: { id: string; avanceDirecta?: { fase: number; contratoGenerado: boolean } }[];
+  }>('GET', `/expedientes?search=${encodeURIComponent(detalle.codigoNomenclatura)}&limit=50`);
+  assert.deepEqual(
+    listado.data.find((e) => e.id === id)?.avanceDirecta?.fase,
+    4,
+    'listado: con la Fase 3 cerrada va en la Fase 4',
+  );
   const ganadorSinAcuse = cerrada.oferentes.find((o) => o.evaluacionId === primero);
   assert.equal(ganadorSinAcuse?.acuse?.pendiente, true);
   let fase4Cd = await http<Formalizacion>('GET', f4);
