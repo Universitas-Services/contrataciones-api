@@ -40,11 +40,13 @@ import { renderizarPlantillaDirecta } from './documentos/plantilla-directa';
 import { conModelosRecaudo } from './modelos-recaudo-directa';
 import { esTerminalCd, invalidarFasesPosteriores } from './avance-fases';
 import { registrarProveedorInvitado } from './proveedor-invitado';
+import { renderizarPildoras } from '../formalizacion-fase4/pildoras.util';
 import { normativasPorLinea, registrarNormativasEnte } from '../biblioteca/normativas-ente.util';
 import {
   datosActaInicio,
   datosActividadesPrevias,
   datosCondiciones,
+  valoresClausulasDirecta,
   datosInvitacion,
   datosOpinionComision,
   montosDesdeSubtotal,
@@ -94,6 +96,19 @@ export class Fase1DirectaService {
   async leer(expedienteId: string, user: UsuarioActual) {
     const expediente = await this.acceso.assert(expedienteId, user);
     return this.leerEstado(this.prisma, expediente);
+  }
+
+  /**
+   * Vista previa de una cláusula del modelo de contrato con los datos del expediente, como el
+   * `modelo-contrato/resolver` de CA (QA 14-12). No guarda nada.
+   */
+  async resolverClausula(expedienteId: string, cuerpoHtml: string, user: UsuarioActual) {
+    const expediente = await this.acceso.assert(expedienteId, user);
+    const estado = await this.leerEstado(this.prisma, expediente);
+    const ctx = await this.contextoDocumentos(this.prisma, expediente, estado);
+    return {
+      cuerpoHtml: renderizarPildoras(cuerpoHtml, valoresClausulasDirecta(ctx), 'RESOLVER'),
+    };
   }
 
   async leerEstado(db: Prisma.TransactionClient, expediente: ExpedienteDirecta) {

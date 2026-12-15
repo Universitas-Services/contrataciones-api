@@ -513,6 +513,21 @@ export function datosInvitacion(ctx: ContextoFase1, invitado: InvitadoDocumento)
 }
 
 /** Condiciones de la Contratación (el "pliego" de la Contratación Directa). */
+/**
+ * Valores de las marcas de las cláusulas del modelo de contrato de CD. Salen con el dato de la
+ * Fase 1; lo que llega en la Fase 4 (contratista, monto) queda como línea. Lo usan el anexo de
+ * las condiciones y la vista previa al agregar una cláusula (QA 14-12).
+ */
+export function valoresClausulasDirecta(ctx: ContextoFase1) {
+  return resolverTokensFase1({
+    descripcionObjeto: ctx.expediente.descripcionObjeto,
+    codigoNomenclatura: ctx.expediente.codigoNomenclatura,
+    ente: ctx.ente,
+    unidadUsuaria: { nombreUnidadUsuaria: ctx.unidadUsuaria?.nombre ?? null },
+    fasePreparatoria: ctx.fasePreparatoria,
+  });
+}
+
 export function datosCondiciones(ctx: ContextoFase1) {
   const acta = datosDe(ctx, 'acta-inicio-invitacion');
   const ag = datosDe(ctx, 'aspectos-generales');
@@ -541,14 +556,7 @@ export function datosCondiciones(ctx: ContextoFase1) {
     .map((n) => n.trim())
     .filter(Boolean);
 
-  // Las cláusulas salen con el dato de la Fase 1; lo que llega en la Fase 4 queda como línea.
-  const valores = resolverTokensFase1({
-    descripcionObjeto: ctx.expediente.descripcionObjeto,
-    codigoNomenclatura: ctx.expediente.codigoNomenclatura,
-    ente: ctx.ente,
-    unidadUsuaria: { nombreUnidadUsuaria: ctx.unidadUsuaria?.nombre ?? null },
-    fasePreparatoria: ctx.fasePreparatoria,
-  });
+  const valores = valoresClausulasDirecta(ctx);
   const bloques = condicionesDe(ctx.fasePreparatoria ?? {});
   const clausulas = Array.isArray(datosDe(ctx, 'modelo-contrato').clauses)
     ? (datosDe(ctx, 'modelo-contrato').clauses as Record<string, unknown>[])

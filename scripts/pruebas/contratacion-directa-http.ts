@@ -250,6 +250,17 @@ async function preparar(
   for (const [modulo, datos] of Object.entries(modulos)) {
     await http('PUT', `${cd}/fase-1/modulos/${modulo}`, { estado: 'COMPLETADO', datos });
   }
+  // La cláusula arrastrada al modelo de contrato se ve con los datos del expediente (QA 14-12).
+  const vista = await http<{ cuerpoHtml: string }>(
+    'POST',
+    `${cd}/fase-1/modelo-contrato/resolver`,
+    {
+      cuerpoHtml:
+        '<p>Objeto: {desc_objeto_contratacion_cd}. CRS: {porcentaje_responsabilidad_social_cd}%.</p>',
+    },
+  );
+  assert.match(vista.cuerpoHtml, /data-resolved="true"/, 'resolver: las marcas quedan resueltas');
+  assert.doesNotMatch(vista.cuerpoHtml, /\{desc_objeto_contratacion_cd\}/);
   await http('POST', `${cd}/fase-1/presupuesto`, presupuestoDirecta);
   // El presupuesto se devuelve sin IVA, con el IVA del 16 % y con el total (MM7).
   const { presupuesto, modulos: leidos } = await http<{

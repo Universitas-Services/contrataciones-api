@@ -15,7 +15,8 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { AuthGuard } from '@nestjs/passport';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ResolverClausulaDto } from '../fase1/dto/modulo-json.dto';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -53,6 +54,23 @@ export class ContratacionDirectaController {
   @Roles(...LECTURA)
   leerFase1(@Param('expedienteId') id: string, @CurrentUser() user: UsuarioActual) {
     return this.fase1.leer(id, user);
+  }
+
+  @Post('fase-1/modelo-contrato/resolver')
+  @Roles(...ESCRITURA)
+  @ApiOperation({
+    summary: 'Vista previa de una cláusula con los datos del expediente',
+    description:
+      'Convierte las marcas {…_cd}, {…_au_au} y [ETIQUETA] en píldoras con su valor. No guarda ' +
+      'nada. Lo que aún no existe en la Fase 1 (contratista, monto) queda con su etiqueta.',
+  })
+  @ApiBody({ type: ResolverClausulaDto })
+  resolverClausula(
+    @Param('expedienteId') id: string,
+    @Body() dto: ResolverClausulaDto,
+    @CurrentUser() user: UsuarioActual,
+  ) {
+    return this.fase1.resolverClausula(id, dto.cuerpoHtml, user);
   }
 
   @Put('fase-1/modulos/:modulo')
