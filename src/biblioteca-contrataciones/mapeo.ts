@@ -101,8 +101,11 @@ export function aEvento(h: HistorialDb): EventoHistorial {
     estado_nuevo: deEstadoDb(h.estadoNuevo),
     motivo: h.motivo,
     cambios: (h.cambios ?? []) as unknown as CambioCampo[],
-    // El rol con el que actuó, no el que tiene hoy.
-    usuario: { ...aUsuarioResumen(h.usuario), rol: h.rol.toLowerCase() as RolBiblioteca },
+    // El rol con el que actuó, no el que tiene hoy. Sin usuario: lo hizo el sistema.
+    usuario:
+      h.usuario && h.rol
+        ? { ...aUsuarioResumen(h.usuario), rol: h.rol.toLowerCase() as RolBiblioteca }
+        : null,
     created_at: h.createdAt.toISOString(),
   };
 }

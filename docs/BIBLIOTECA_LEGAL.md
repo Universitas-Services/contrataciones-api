@@ -60,6 +60,15 @@ No pertenecen a ningún ente y nunca se borran, para no perder su historial: se 
 | `POST /`            | Crea uno: nombre, apellido, email, password (8+), rol              |
 | `PATCH /:id/estado` | `{ "activo": false }` le impide entrar; `true` lo vuelve a activar |
 
+### Registro de los PDF borrados
+
+Pasados `BIBLIOTECA_DIAS_OCULTOS` días desde la despublicación, se pierde solo el archivo. Queda:
+
+- El documento, despublicado, con `archivos_eliminados_at`.
+- Una entrada del historial con acción `archivos_eliminados`, sin usuario ni rol (la hace el sistema). Su
+  `motivo` dice cuándo y por qué se despublicó y cuántos días pasaron; sus `cambios` listan cada archivo
+  con nombre original, peso, quién y cuándo lo subió y la ruta que tenía.
+
 ## Almacenamiento
 
 Los PDF no se sirven por `/uploads` (que es público). En la base se guarda la **ruta** del
