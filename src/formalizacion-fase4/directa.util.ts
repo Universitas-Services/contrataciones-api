@@ -6,6 +6,7 @@ import {
 import { cedula } from '../contratacion-directa/documentos/fase1-documentos.mapper';
 import type { DatosContratoDirectaDto } from './dto/contrato.dto';
 import { corchetesAPildoras, extraerTokenIds } from './pildoras.util';
+import { IDS_BLOQUES } from './bloques-contrato';
 import { rangoPrelacion } from './prelacion-fase4.util';
 import { fechaLarga } from './tokens-contrato.resolver';
 import { formatDateToSpanishLong, formatToDDMMYYYY } from '../common/utils/date-formatter.util';
@@ -185,8 +186,10 @@ export function variablesContratoDirecta(
     'datos_registro_mercantil_adjudicado_cd',
   ]);
   const completos = tokensConAliasDirecta(tokens);
+  // Los bloques de garantías no son preguntas: se arman con la tarjeta de Aspectos Generales
+  // (Misael 14-12 veía «retencion fiel cumplimiento» y «modelo anticipo contrato» por llenar).
   return [...new Set(clauses.flatMap((c) => extraerTokenIds(c.cuerpoHtml ?? '')))].filter(
-    (id) => !completos[id]?.trim() && !identificacion.has(id),
+    (id) => !completos[id]?.trim() && !identificacion.has(id) && !IDS_BLOQUES.has(id),
   );
 }
 

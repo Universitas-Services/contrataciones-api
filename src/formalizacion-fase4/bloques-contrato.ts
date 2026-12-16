@@ -48,7 +48,15 @@ const BLOQUES: { id: string; condicion: keyof CondicionesBloques; nombre: string
   },
 ];
 
-export const IDS_BLOQUES: ReadonlySet<string> = new Set(BLOQUES.map((b) => b.id));
+/**
+ * Contratación Directa marca los mismos bloques con sufijo `_cd` (doc. de CD, tarjeta 8 y p. 264):
+ * son los mismos párrafos y se arman igual (Misael 14-12).
+ */
+const idDirecta = (id: string) => id.replace(/_au_au$/, '_cd');
+
+export const IDS_BLOQUES: ReadonlySet<string> = new Set(
+  BLOQUES.flatMap((b) => [b.id, idDirecta(b.id)]),
+);
 
 /** Las casillas de la tarjeta 8, leídas de la fase preparatoria. */
 export function condicionesDe(
@@ -78,12 +86,15 @@ export const SELECT_CONDICIONES = {
  */
 export function titulosBloques(condiciones: CondicionesBloques): Record<string, string> {
   return Object.fromEntries(
-    BLOQUES.map((b) => [
-      b.id,
-      condiciones[b.condicion]
+    BLOQUES.flatMap((b) => {
+      const titulo = condiciones[b.condicion]
         ? `[${TOKENS_POR_ID.get(b.id)?.etiqueta ?? b.nombre}]`
-        : `No aplica: ${b.nombre}`,
-    ]),
+        : `No aplica: ${b.nombre}`;
+      return [
+        [b.id, titulo],
+        [idDirecta(b.id), titulo],
+      ];
+    }),
   );
 }
 
@@ -111,7 +122,11 @@ function parrafo(html: string, marca: string, texto: string | null): string {
 
 export function expandirBloques(html: string, condiciones: CondicionesBloques): string {
   // Las píldoras de bloque vuelven a su marca, y desde ahí se arma igual.
-  const conMarcas = reemplazarPildoras(html, IDS_BLOQUES, (id) => `{${id}}`);
+  // Las de CD (`_cd`) se arman con los mismos párrafos que las de CA.
+  const conMarcas = reemplazarPildoras(html, IDS_BLOQUES, (id) => `{${id}}`).replace(
+    /\{(retencion_fiel_cumplimiento|modelo_anticipo_contrato|modelo_garantia_laboral|modelo_poliza_responsabilidad_civil)_cd\}/g,
+    '{$1_au_au}',
+  );
   const conRetencion = conMarcas.replace(
     /,?\s*\{retencion_fiel_cumplimiento_au_au\}/g,
     condiciones.retencionFielCumplimiento ? `, ${RETENCION_FIEL}` : '',

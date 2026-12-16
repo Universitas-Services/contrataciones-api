@@ -144,3 +144,31 @@ describe('Pliego con el modelo de contrato', () => {
     expect(texto).toBe('Artículo 123 de la LCP.');
   });
 });
+
+/** Misael 14-12: la tarjeta 8 de Contratación Directa marca los bloques con `_cd`. */
+describe('Bloques de garantías de Contratación Directa', () => {
+  const CD =
+    '<p>Artículo 123 de la LCP, {retencion_fiel_cumplimiento_cd}.{modelo_anticipo_contrato_cd}' +
+    '{modelo_garantia_laboral_cd}{modelo_poliza_responsabilidad_civil_cd}</p>';
+
+  it('arma los mismos párrafos que en CA', () => {
+    const html = expandirBloques(CD, TODOS);
+    expect(html).not.toMatch(/_cd\}/);
+    expect(html).toContain('retención equivalente del 10%');
+    expect(html).toContain('Garantía de Anticipo');
+    expect(html).toContain('Garantía Laboral');
+    expect(html).toContain('Póliza de Responsabilidad Civil');
+  });
+
+  it('quita las marcas que no aplican', () => {
+    expect(expandirBloques(CD, NINGUNO)).toBe('<p>Artículo 123 de la LCP.</p>');
+  });
+
+  it('las píldoras `_cd` del editor muestran el mismo título que las de CA', () => {
+    const titulos = titulosBloques(TODOS);
+    expect(titulos.modelo_anticipo_contrato_cd).toBe(titulos.modelo_anticipo_contrato_au_au);
+    expect(titulosBloques(NINGUNO).retencion_fiel_cumplimiento_cd).toBe(
+      'No aplica: Retención de fiel cumplimiento',
+    );
+  });
+});

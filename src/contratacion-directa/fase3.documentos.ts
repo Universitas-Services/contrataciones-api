@@ -59,6 +59,33 @@ export const TITULOS_FASE3_DIRECTA: Record<TipoDocumentoFase3Directa, string> = 
 
 export const PREFIJO_DOCUMENTO_FASE3_DIRECTA = 'DIRECTA_F3_';
 
+/** Forma comparable de los datos de un documento: sin vacíos, con textos recortados y claves ordenadas. */
+function normalizarDatos(value: unknown): unknown {
+  if (typeof value === 'string') return value.trim() || undefined;
+  if (Array.isArray(value)) return value.map(normalizarDatos);
+  if (value && typeof value === 'object') {
+    const entradas = Object.entries(value as Record<string, unknown>)
+      .map(([clave, valor]) => [clave, normalizarDatos(valor)] as const)
+      .filter(([, valor]) => valor !== undefined && valor !== null)
+      .sort(([a], [b]) => a.localeCompare(b));
+    return entradas.length ? Object.fromEntries(entradas) : undefined;
+  }
+  return value;
+}
+
+/**
+ * Misael (QA 14-12): volver a emitir un documento sin cambiar sus datos no debe obligar a rehacer
+ * los siguientes. También permite que el Informe de Verificación, emitido antes que la Opinión de
+ * la Comisión, se regenere después para citar el N° de Acta sin romper la cadena.
+ */
+export function mismosDatosDocumento(
+  anterior: DocumentoEmitidoFase3Directa | undefined,
+  dto: DocumentoFase3DirectaDto,
+) {
+  if (!anterior?.datos) return false;
+  return JSON.stringify(normalizarDatos(anterior.datos)) === JSON.stringify(normalizarDatos(dto));
+}
+
 export function formatoAcuse(archivo: Express.Multer.File) {
   const binario = archivo.buffer;
   if (binario.subarray(0, 5).toString() === '%PDF-')

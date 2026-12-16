@@ -12,7 +12,6 @@ import { crearContratoDirectaDocx } from './documentos-directa';
 import { contextoDirecta } from '../contratacion-directa/documentos/fases-documentos.fixture';
 import { FormalizacionFase4Service } from './formalizacion-fase4.service';
 import type { OferenteFase4 } from './types/fase4.types';
-import { condicionesDe } from './bloques-contrato';
 import { montoFielCumplimiento } from './tokens-contrato.resolver';
 import { textoCausalDecaimiento } from './dto/decaimiento.dto';
 
@@ -182,12 +181,10 @@ describe('Formalización de Contratación Directa', () => {
       },
     });
     expect(variablesContratoDirecta(clauses, completos)).toEqual([]);
-    const documento = crearContratoDirectaDocx(
-      contextoDirecta(),
-      completos,
-      [...clauses, { titulo: '', cuerpoHtml: '<p></p>' }],
-      condicionesDe(null),
-    );
+    const documento = crearContratoDirectaDocx(contextoDirecta(), completos, [
+      ...clauses,
+      { titulo: '', cuerpoHtml: '<p></p>' },
+    ]);
     const xml = new PizZip(documento).file('word/document.xml')?.asText();
     const plano = xml?.replace(/<[^>]+>/g, '');
     expect(plano).toContain('CLÁUSULA PRIMERA: EJECUCIÓN');
@@ -208,12 +205,9 @@ describe('Formalización de Contratación Directa', () => {
       nomenclatura_proceso_au_au: 'CD-2026-001',
     };
     expect(tokens.cedula_rep_legal_adjudicado_cd).toBe('V-1.234.567');
-    const documento = crearContratoDirectaDocx(
-      contextoDirecta(),
-      tokens,
-      [{ titulo: ejecucion.titulo, cuerpoHtml: `<p>${ejecucion.cuerpo}</p>` }],
-      condicionesDe(null),
-    );
+    const documento = crearContratoDirectaDocx(contextoDirecta(), tokens, [
+      { titulo: ejecucion.titulo, cuerpoHtml: `<p>${ejecucion.cuerpo}</p>` },
+    ]);
     const plano = new PizZip(documento)
       .file('word/document.xml')
       ?.asText()
@@ -237,7 +231,6 @@ describe('Formalización de Contratación Directa', () => {
         evento_inicio_plazo_cd: 'la suscripción del Acta de Inicio correspondiente',
       },
       [{ titulo: plazo.titulo, cuerpoHtml: `<p>${plazo.cuerpo}</p>` }],
-      condicionesDe(null),
     );
     const plano = new PizZip(documento)
       .file('word/document.xml')
@@ -273,5 +266,43 @@ describe('Variables del contrato de CD con sufijo _cd o _au_au', () => {
     expect(
       variablesContratoDirecta([clausula], { evento_inicio_plazo_cd: 'la firma del contrato' }),
     ).not.toContain('evento_inicio_plazo_au_au');
+  });
+
+  it('la cláusula de garantías de CD sustituye sus marcas según los Aspectos Generales (Misael 14-12)', () => {
+    const garantias = {
+      titulo: 'GARANTÍAS CONTRACTUALES',
+      cuerpoHtml:
+        '<p>De conformidad con el Artículo 123 de la LCP, {retencion_fiel_cumplimiento_cd}.' +
+        '{modelo_anticipo_contrato_cd}{modelo_garantia_laboral_cd}' +
+        '{modelo_poliza_responsabilidad_civil_cd}</p>',
+    };
+    const plano = (variante: 'bienes' | 'obras') =>
+      new PizZip(
+        crearContratoDirectaDocx(contextoDirecta(variante), tokensContratoDirecta({}, datos), [
+          garantias,
+        ]),
+      )
+        .file('word/document.xml')
+        ?.asText()
+        .replace(/<[^>]+>/g, '');
+    const obras = plano('obras');
+    expect(obras).not.toMatch(/_cd\}/);
+    expect(obras).toContain('retención equivalente del 10%');
+    expect(obras).toContain('Garantía de Anticipo');
+    expect(obras).toContain('Póliza de Responsabilidad Civil');
+    const bienes = plano('bienes');
+    expect(bienes).not.toMatch(/_cd\}|Garantía de Anticipo/);
+  });
+
+  it('los bloques de garantías no se piden como variables del contrato (Misael 14-12)', () => {
+    const clauses = [
+      {
+        titulo: 'GARANTÍAS CONTRACTUALES',
+        cuerpoHtml:
+          '<p>{retencion_fiel_cumplimiento_cd}.{modelo_anticipo_contrato_cd}' +
+          '{modelo_garantia_laboral_cd}{modelo_poliza_responsabilidad_civil_cd}</p>',
+      },
+    ];
+    expect(variablesContratoDirecta(clauses, tokensContratoDirecta({}, datos))).toEqual([]);
   });
 });

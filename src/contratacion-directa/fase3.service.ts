@@ -36,6 +36,7 @@ import {
   avisoAdjudicacionDirecta,
   documentosFase3Directa,
   formatoAcuse,
+  mismosDatosDocumento,
   PREFIJO_DOCUMENTO_FASE3_DIRECTA,
   type DocumentoEmitidoFase3Directa,
   type SeccionDocumentoDirecta,
@@ -530,12 +531,24 @@ export class Fase3DirectaService {
       }
       const secciones = this.seccionesDocumento(expediente, actual, tipo, dto);
       const orden = ['informe', 'remision', 'opinion', 'resolucion', 'notificacion'];
-      const obsoletos = actual.documentos.filter((d) =>
-        tipo === 'notificacion'
-          ? d.tipo === tipo && d.evaluacionId === dto.evaluacionId
-          : orden.indexOf(d.tipo) >= orden.indexOf(tipo),
+      const anterior = actual.documentos.find(
+        (d) => d.tipo === tipo && (tipo !== 'notificacion' || d.evaluacionId === dto.evaluacionId),
       );
-      await this.invalidar(tx, expedienteId, obsoletos);
+      // Sin cambios en los datos solo se rehace este documento, con los vigentes (Misael 14-12):
+      // los siguientes y el acuse siguen valiendo, y el Informe toma el N° de la Opinión.
+      const sinCambios = mismosDatosDocumento(anterior, dto);
+      const obsoletos = sinCambios
+        ? [anterior!]
+        : actual.documentos.filter((d) =>
+            tipo === 'notificacion'
+              ? d.tipo === tipo && d.evaluacionId === dto.evaluacionId
+              : orden.indexOf(d.tipo) >= orden.indexOf(tipo),
+          );
+      await this.invalidar(
+        tx,
+        expedienteId,
+        sinCambios ? [{ ...anterior!, acuseId: undefined }] : obsoletos,
+      );
       // El Word sale de su plantilla, con los documentos vigentes más el que se emite.
       const ctx = await contextoDocumentosDirecta(tx, expedienteId);
       const vigentes = actual.documentos.filter((d) => !obsoletos.includes(d));
@@ -584,6 +597,12 @@ export class Fase3DirectaService {
         datos: { ...dto },
         ...(ganador && { evaluacionId: ganador.evaluacionId }),
         ...(tipo === 'opinion' && dto.sentido && { sentido: dto.sentido }),
+        ...(sinCambios &&
+          anterior?.acuseId && {
+            acuseId: anterior.acuseId,
+            acuseMime: anterior.acuseMime,
+            fechaEfectiva: anterior.fechaEfectiva,
+          }),
       };
       const documentos = [...actual.documentos.filter((d) => !obsoletos.includes(d)), emitido];
       await tx.contratacionDirectaFase3.update({

@@ -233,7 +233,6 @@ export class DocumentosFase4Service {
               await contextoDocumentosDirecta(this.prisma, contrato.expedienteId),
               contrato.tokens,
               contrato.clauses,
-              contrato.bloques,
             ),
           )
         : await this.generador.renderizarYSubir(

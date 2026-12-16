@@ -168,8 +168,26 @@ export function horaDoce(valor: unknown): string {
   return `${String(h12).padStart(2, '0')}:${m[2]} ${h < 12 ? 'a. m.' : 'p. m.'}`;
 }
 
-export function datosDe(ctx: ContextoFase1, modulo: keyof ModulosDirecta): DatosDirecta {
+export function datosDe(
+  ctx: Pick<ContextoFase1, 'modulos'>,
+  modulo: keyof ModulosDirecta,
+): DatosDirecta {
   return ctx.modulos[modulo]?.datos ?? {};
+}
+
+/**
+ * Bloques de la cláusula de garantías del contrato de CD: los decide la tarjeta de Aspectos
+ * Generales de la Fase 1 de CD, no la fase preparatoria de CA (Misael 14-12).
+ */
+export function condicionesDirecta(ctx: Pick<ContextoFase1, 'modulos'>) {
+  const ag = datosDe(ctx, 'aspectos-generales');
+  return condicionesDe({
+    retencionFielCumplimiento: si(ag.retencionFielCumplimiento),
+    anticipoContrato: si(ag.anticipoContrato),
+    requiereGarantiaLaboral: si(ag.requiereGarantiaLaboral),
+    retencionFianzaLaboral: si(ag.requiereGarantiaLaboral) && si(ag.retencionFianzaLaboral),
+    polizaResponsabilidadCivil: si(ag.polizaResponsabilidadCivil),
+  });
 }
 
 /** Quita acentos y pasa a minúsculas, para reconocer criterios por su nombre. */
@@ -569,7 +587,7 @@ export function datosCondiciones(ctx: ContextoFase1) {
     .filter(Boolean);
 
   const valores = valoresClausulasDirecta(ctx);
-  const bloques = condicionesDe(ctx.fasePreparatoria ?? {});
+  const bloques = condicionesDirecta(ctx);
   const clausulas = Array.isArray(datosDe(ctx, 'modelo-contrato').clauses)
     ? (datosDe(ctx, 'modelo-contrato').clauses as Record<string, unknown>[])
     : [];
