@@ -1802,6 +1802,8 @@ enum AccionHistorialBiblioteca {
   RECHAZADO
   PUBLICADO
   DESPUBLICADO
+  /// Lo registra el sistema al borrar los PDF que pasaron BIBLIOTECA_DIAS_OCULTOS en «ocultos».
+  ARCHIVOS_ELIMINADOS
 }
 
 enum ClaveArchivoBiblioteca {
@@ -1890,13 +1892,14 @@ model BibHistorial {
   motivo         String?
   /// [{ campo, antes, despues }]
   cambios        Json                      @default("[]")
-  usuarioId      String                    @map("id_usuario")
+  /// Vacío cuando actúa el sistema (borrado de PDF vencidos en «ocultos»).
+  usuarioId      String?                   @map("id_usuario")
   /// Rol con el que actuó (CURADOR o REVISOR), aunque el usuario cambie de rol después.
-  rol            RolUsuario
+  rol            RolUsuario?
   createdAt      DateTime                  @default(now()) @map("created_at")
 
   documento BibDocumento @relation(fields: [documentoId], references: [id], onDelete: Cascade)
-  usuario   Usuario      @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+  usuario   Usuario?     @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
 
   @@index([documentoId, createdAt])
   @@map("tb_bib_historial")

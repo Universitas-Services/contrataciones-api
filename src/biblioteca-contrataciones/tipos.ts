@@ -43,7 +43,9 @@ export type AccionHistorial =
   | 'aprobado'
   | 'rechazado'
   | 'publicado'
-  | 'despublicado';
+  | 'despublicado'
+  /** El sistema borró los PDF vencidos en «ocultos»; `cambios` guarda qué archivos eran. */
+  | 'archivos_eliminados';
 
 export type RolBiblioteca = 'curador' | 'revisor';
 
@@ -123,7 +125,8 @@ export interface EventoHistorial {
   estado_nuevo: EstadoFlujo;
   motivo: string | null;
   cambios: CambioCampo[];
-  usuario: UsuarioResumen;
+  /** null cuando actuó el sistema. */
+  usuario: UsuarioResumen | null;
   created_at: string;
 }
 
