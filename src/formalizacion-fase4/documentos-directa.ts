@@ -7,7 +7,8 @@ import {
   type TipoDocumentoCicloDirecta,
 } from '../contratacion-directa/documentos/fase4-documentos.mapper';
 import { renderizarPlantillaDirecta } from '../contratacion-directa/documentos/plantilla-directa';
-import { type CondicionesBloques, expandirBloques } from './bloques-contrato';
+import { condicionesDirecta } from '../contratacion-directa/documentos/fase1-documentos.mapper';
+import { expandirBloques } from './bloques-contrato';
 import { ordenarClausulas, ordinalClausula } from './documentos-fase4.mapper';
 import { numeroDeContratoEnClausula, tokensConAliasDirecta } from './directa.util';
 import { aTextoPlano, renderizarPildoras } from './pildoras.util';
@@ -31,9 +32,10 @@ export function crearContratoDirectaDocx(
   ctx: ContextoDirecta,
   tokens: Record<string, string | null>,
   clausulas: ClausulaContrato[],
-  bloques: CondicionesBloques,
 ): Buffer {
   tokens = tokensConAliasDirecta(tokens);
+  // Las garantías del contrato de CD salen de sus Aspectos Generales (Misael 14-12).
+  const bloques = condicionesDirecta(ctx);
   const resueltas = ordenarClausulas(clausulas).map((c) => ({
     titulo: c.titulo ?? '',
     cuerpo: aTextoPlano(
