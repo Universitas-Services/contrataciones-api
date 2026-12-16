@@ -8,6 +8,8 @@ import { ConsultaBibliotecaService } from './consulta.service';
 import { DocumentosService } from './documentos.service';
 import { CatalogosService, EtiquetasService } from './etiquetas-catalogos.service';
 import { LimpiezaOcultosService } from './limpieza-ocultos.service';
+import { UsuariosBibliotecaController } from './usuarios-biblioteca.controller';
+import { UsuariosBibliotecaService } from './usuarios-biblioteca.service';
 
 /**
  * BIBLIOTECA_ALMACENAMIENTO elige dónde se guardan los PDF. Hoy solo existe `local`; cuando
@@ -31,9 +33,11 @@ function crearAlmacenamiento(enlaces: EnlacesFirmados): AlmacenamientoBiblioteca
     BibliotecaContratacionesController,
     ConsultaBibliotecaController,
     ArchivosFirmadosController,
+    UsuariosBibliotecaController,
   ],
   providers: [
     EnlacesFirmados,
+    UsuariosBibliotecaService,
     {
       provide: AlmacenamientoBiblioteca,
       useFactory: crearAlmacenamiento,

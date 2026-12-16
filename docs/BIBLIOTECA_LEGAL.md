@@ -49,6 +49,17 @@ Consulta (`/biblioteca-contrataciones/publicados`, solo documentos publicados):
 Express inicia sesión contra otro backend, así que su **servidor** llama a este API con la
 cabecera `x-api-key: <BIBLIOTECA_CLAVE_EXPRESS>`. La clave nunca debe llegar al navegador.
 
+### Usuarios de la biblioteca (`/biblioteca-contrataciones/usuarios`, solo UNIVERSITAS)
+
+Los curadores y revisores los crea UNIVERSITAS desde el Admin (Biblioteca Legal → Curadores y revisores).
+No pertenecen a ningún ente y nunca se borran, para no perder su historial: se desactivan.
+
+| Método y ruta       | Qué hace                                                           |
+| ------------------- | ------------------------------------------------------------------ |
+| `GET /`             | Lista curadores y revisores                                        |
+| `POST /`            | Crea uno: nombre, apellido, email, password (8+), rol              |
+| `PATCH /:id/estado` | `{ "activo": false }` le impide entrar; `true` lo vuelve a activar |
+
 ## Almacenamiento
 
 Los PDF no se sirven por `/uploads` (que es público). En la base se guarda la **ruta** del
