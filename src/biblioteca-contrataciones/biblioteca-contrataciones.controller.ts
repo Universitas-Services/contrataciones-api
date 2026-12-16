@@ -215,7 +215,8 @@ export class BibliotecaContratacionesController {
     summary: 'Despublicar (el motivo es obligatorio)',
     description:
       'Retira el documento de la biblioteca. Sus PDF pasan a la carpeta «ocultos» y se borran ' +
-      'a los BIBLIOTECA_DIAS_OCULTOS días (30) si el curador no lo corrige y lo reenvía.',
+      'a los BIBLIOTECA_DIAS_OCULTOS días (30; «nunca» los conserva) si el curador no lo ' +
+      'corrige y lo reenvía. El documento trae la fecha en archivos_se_borran_el.',
   })
   despublicar(
     @Param('id', ParseUUIDPipe) id: string,

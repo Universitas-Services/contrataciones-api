@@ -103,6 +103,8 @@ export interface DocumentoBiblioteca {
   despublicado_at: string | null;
   /** Fecha en que se borraron los PDF de un despublicado (venció el plazo de «ocultos»). */
   archivos_eliminados_at: string | null;
+  /** Cuándo se borrarán sus PDF si sigue despublicado; null si no aplica o si no se borran. */
+  archivos_se_borran_el: string | null;
   creado_por: UsuarioResumen;
   actualizado_por: UsuarioResumen;
   created_at: string;

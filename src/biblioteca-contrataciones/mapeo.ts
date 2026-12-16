@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { fechaBorradoOcultos } from './almacenamiento/almacenamiento';
 import {
   deAccionDb,
   deClaveDb,
@@ -83,6 +84,10 @@ export function aDocumento(doc: DocumentoDb): DocumentoBiblioteca {
     motivo_despublicacion: doc.motivoDespublicacion,
     despublicado_at: doc.despublicadoAt?.toISOString() ?? null,
     archivos_eliminados_at: doc.archivosEliminadosAt?.toISOString() ?? null,
+    archivos_se_borran_el:
+      doc.estadoFlujo === 'DESPUBLICADO' && doc.despublicadoAt && !doc.archivosEliminadosAt
+        ? (fechaBorradoOcultos(doc.despublicadoAt)?.toISOString() ?? null)
+        : null,
     creado_por: aUsuarioResumen(doc.creadoPor),
     actualizado_por: aUsuarioResumen(doc.actualizadoPor),
     created_at: doc.createdAt.toISOString(),
