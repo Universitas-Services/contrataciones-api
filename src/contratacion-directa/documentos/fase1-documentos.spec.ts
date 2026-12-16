@@ -102,6 +102,33 @@ describe('Documentos de la Fase 1 de Contratación Directa', () => {
       expect(acta).toContain('Justificación de la Selección: Entrega inmediata.');
     });
 
+    it.each(['bienes', 'obras'] as const)(
+      'QA 15-12: el Anexo III no deja páginas en blanco ni espacio antes de «MODELO:» (%s)',
+      (variante) => {
+        const xml = new PizZip(
+          renderizarPlantillaDirecta(
+            'cd-condiciones.docx',
+            datosCondiciones(contextoFase1(variante)),
+          ),
+        )
+          .file('word/document.xml')!
+          .asText();
+        const paginas = xml
+          .split(/<w:br w:type="page"\/>|<w:pageBreakBefore\/>/)
+          .map((p) =>
+            (p.match(/<w:t[^>]*>[^<]*<\/w:t>/g) ?? [])
+              .map((t) => t.replace(/<[^>]+>/g, ''))
+              .join(''),
+          );
+        expect(paginas.filter((p) => !p.trim())).toHaveLength(0);
+        expect(paginas.filter((p) => /^MODELO/.test(p.trim())).length).toBeGreaterThan(1);
+        const lineas = (xml.match(/<w:p[ >][\s\S]*?<\/w:p>/g) ?? []).map((p) =>
+          (p.match(/<w:t[^>]*>[^<]*<\/w:t>/g) ?? []).map((t) => t.replace(/<[^>]+>/g, '')).join(''),
+        );
+        expect(lineas.filter((t) => /^\s+MODELO:/.test(t))).toEqual([]);
+      },
+    );
+
     it('QA 14-12: el marco jurídico lleva una viñeta y el nombre completo en cada norma', () => {
       const ctx = contextoFase1();
       ctx.modulos['aspectos-generales']!.datos.normativas = ['CRBV', 'LCP', 'Ley de Salud.'];

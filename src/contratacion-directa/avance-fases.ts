@@ -15,6 +15,39 @@ export function esTerminalCd(estatus: string) {
   return ESTATUS_TERMINALES_CD.includes(estatus);
 }
 
+/**
+ * Documentos de CD que imprimen las fechas del procedimiento (acta, lapso de ofertas). Un cambio
+ * del cronograma de la Fase 0 los deja desactualizados (QA 15-12): sus fechas salen del módulo
+ * «Acta de inicio e invitación», que el usuario debe revisar antes de regenerarlos.
+ */
+export const DOCUMENTOS_CRONOGRAMA_CD = ['CONDICIONES', 'ACTA_INICIO', 'INVITACION'];
+
+/**
+ * Marca como desactualizados los documentos de CD ya generados (todos, o solo los tipos dados)
+ * y devuelve sus tipos, sin repetir, para que el front avise cuáles hay que regenerar.
+ */
+export async function desactualizarDocumentosDirecta(
+  db: Db,
+  expedienteId: string,
+  tipos?: string[],
+): Promise<string[]> {
+  const where = {
+    expedienteId,
+    estaDesactualizado: false,
+    ...(tipos && { tipo: { in: tipos } }),
+  };
+  const documentos = await db.contratacionDirectaDocumento.findMany({
+    where,
+    select: { tipo: true },
+  });
+  if (!documentos.length) return [];
+  await db.contratacionDirectaDocumento.updateMany({
+    where,
+    data: { estaDesactualizado: true },
+  });
+  return [...new Set(documentos.map((d) => d.tipo))];
+}
+
 const DOCUMENTOS_FASE4: TipoDocumento[] = [
   'CONTRATO',
   'CERTIFICADO_INCUMPLIMIENTO',

@@ -340,6 +340,36 @@ async function preparar(
       esWord(invitacion.asNodeBuffer());
       plantillaLlena(invitacion.asNodeBuffer(), invitacion.name);
     }
+    // QA 15-12: cambiar el cronograma deja para regenerar los documentos que imprimen fechas.
+    const { data: ficha } = await http<{ data: { cronograma: Record<string, unknown> } }>(
+      'GET',
+      `/expedientes/${id}`,
+    );
+    const cronograma = Object.fromEntries(
+      Object.entries(ficha.cronograma)
+        .filter(([campo]) => campo.startsWith('fecha') && campo !== 'fechaVerificacionRecaudos')
+        .map(([campo, valor]) => [campo, String(valor).slice(0, 10)]),
+    );
+    const hitos = ficha.cronograma.hitosDirecta as Record<string, string>;
+    type RespuestaCronograma = { data: { documentosDesactualizados: string[] } };
+    const sinCambio = await http<RespuestaCronograma>('PUT', `/expedientes/${id}/cronograma`, {
+      ...cronograma,
+      hitosDirecta: hitos,
+    });
+    assert.deepEqual(sinCambio.data.documentosDesactualizados, []);
+    const cambio = await http<RespuestaCronograma>('PUT', `/expedientes/${id}/cronograma`, {
+      ...cronograma,
+      hitosDirecta: { ...hitos, fecLimiteFirmaContratoCd: '2026-11-27' },
+    });
+    assert.deepEqual(
+      [...cambio.data.documentosDesactualizados].sort(),
+      ['ACTA_INICIO', 'CONDICIONES', 'INVITACION'],
+      'cronograma: quedan para regenerar los documentos con fechas',
+    );
+    for (const tipo of ['CONDICIONES', 'ACTA_INICIO'])
+      await http('POST', `${cd}/fase-1/documentos/${tipo}`, {});
+    for (const invitado of invitados)
+      await http('POST', `${cd}/fase-1/documentos/INVITACION`, { invitadoId: invitado.id });
   }
   assert((await http<Preparacion>('POST', `${cd}/fase-1/cerrar`)).cerrada);
   return { id, cd, f4, invitados };
@@ -703,7 +733,14 @@ async function main() {
     'Prelación antes de tiempo',
   );
   const rutaTercero = `${cd}/fase-2/invitados/${invitados[2].id}`;
-  await http('PUT', `${rutaTercero}/recepcion`, { ...recepcionDirecta(850), fecha: manana }, 400);
+  // QA 15-12: una fecha futura se acepta dentro del lapso; fuera de él responde por el lapso.
+  const fueraDeLapso = await http<{ message: string }>(
+    'PUT',
+    `${rutaTercero}/recepcion`,
+    { ...recepcionDirecta(850), fecha: manana },
+    400,
+  );
+  assert.equal(fueraDeLapso.message, 'La fecha de recepción está fuera del lapso de la invitación');
   await http('PUT', `${rutaTercero}/recepcion`, recepcionDirecta(850));
   await http('PUT', `${rutaTercero}/evaluacion/LEGAL`, {
     ...dictamenesDirecta.LEGAL,
