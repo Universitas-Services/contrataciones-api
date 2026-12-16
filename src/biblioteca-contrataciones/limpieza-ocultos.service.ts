@@ -27,9 +27,8 @@ const peso = (bytes: number) =>
  * peso, quién y cuándo los subió, dónde estaban), cuándo y por qué se despublicó y cuántos
  * días pasaron. Para volver a publicarlo hay que subir el PDF de nuevo.
  *
- * Con Google Cloud Storage, una regla de ciclo de vida del bucket borra «ocultos/» con el mismo
- * plazo; esta tarea igual hace falta para dejar el registro, y borrar un archivo que ya no
- * existe no falla.
+ * Con Google Cloud Storage también borra esta tarea, no una regla de ciclo de vida del bucket:
+ * así queda el registro y el documento deja de ofrecerse para restaurar.
  */
 @Injectable()
 export class LimpiezaOcultosService implements OnApplicationBootstrap {

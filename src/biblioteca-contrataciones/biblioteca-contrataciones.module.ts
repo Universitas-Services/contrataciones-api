@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AlmacenamientoBiblioteca } from './almacenamiento/almacenamiento';
+import { AlmacenamientoGcs, configGcsDelEntorno } from './almacenamiento/almacenamiento-gcs';
 import { AlmacenamientoLocal } from './almacenamiento/almacenamiento-local';
 import { EnlacesFirmados } from './almacenamiento/enlaces-firmados';
 import { BibliotecaContratacionesController } from './biblioteca-contrataciones.controller';
@@ -12,15 +13,19 @@ import { UsuariosBibliotecaController } from './usuarios-biblioteca.controller';
 import { UsuariosBibliotecaService } from './usuarios-biblioteca.service';
 
 /**
- * BIBLIOTECA_ALMACENAMIENTO elige dónde se guardan los PDF. Hoy solo existe `local`; cuando
- * esté el bucket se agrega `gcs` con una clase que implemente `AlmacenamientoBiblioteca`.
+ * BIBLIOTECA_ALMACENAMIENTO elige dónde se guardan los PDF: `local` (disco, desarrollo) o
+ * `gcs` (bucket de Google Cloud Storage, staging y producción). Un valor desconocido o un
+ * `gcs` sin bucket detienen el arranque: mejor fallar en el despliegue que perder archivos.
  */
-function crearAlmacenamiento(enlaces: EnlacesFirmados): AlmacenamientoBiblioteca {
-  const tipo = (process.env.BIBLIOTECA_ALMACENAMIENTO || 'local').toLowerCase();
-  if (tipo !== 'local') {
-    throw new Error(`BIBLIOTECA_ALMACENAMIENTO=${tipo} todavía no está implementado. Usa "local".`);
+async function crearAlmacenamiento(enlaces: EnlacesFirmados): Promise<AlmacenamientoBiblioteca> {
+  const tipo = (process.env.BIBLIOTECA_ALMACENAMIENTO || 'local').trim().toLowerCase();
+  if (tipo === 'local') return new AlmacenamientoLocal(enlaces);
+  if (tipo === 'gcs') {
+    const gcs = new AlmacenamientoGcs(configGcsDelEntorno());
+    await gcs.verificar();
+    return gcs;
   }
-  return new AlmacenamientoLocal(enlaces);
+  throw new Error(`BIBLIOTECA_ALMACENAMIENTO=${tipo} no existe. Usa "local" o "gcs".`);
 }
 
 /**
