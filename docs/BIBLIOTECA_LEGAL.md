@@ -91,6 +91,10 @@ Una tarea diaria (3 a. m.) borra los PDF de los despublicados con más de
 `BIBLIOTECA_DIAS_OCULTOS` días (30) y marca el documento con `archivos_eliminados_at`. El
 documento y su historial se conservan; para republicarlo hay que volver a subir el PDF.
 
+Con `BIBLIOTECA_DIAS_OCULTOS=nunca` la tarea no borra nada y `ocultos/` guarda los PDF para
+siempre. Cada documento despublicado trae `archivos_se_borran_el`: la fecha del borrado, o
+`null` si no se borrará.
+
 ### Variables
 
 Ver `.env.example`, sección «Biblioteca Legal»: `BIBLIOTECA_ALMACENAMIENTO`,

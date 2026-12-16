@@ -6,6 +6,7 @@ import {
   CARPETA_POR_TIPO,
   carpetaDe,
   diasOcultos,
+  fechaBorradoOcultos,
   rutaEnCarpeta,
 } from './almacenamiento';
 import { AlmacenamientoLocal } from './almacenamiento-local';
@@ -49,6 +50,19 @@ describe('Biblioteca Legal · almacenamiento', () => {
     expect(diasOcultos()).toBe(15);
     process.env.BIBLIOTECA_DIAS_OCULTOS = 'abc';
     expect(diasOcultos()).toBe(30);
+    process.env.BIBLIOTECA_DIAS_OCULTOS = '';
+    expect(diasOcultos()).toBe(30);
+    process.env.BIBLIOTECA_DIAS_OCULTOS = '0';
+    expect(diasOcultos()).toBe(0);
+  });
+
+  it('con BIBLIOTECA_DIAS_OCULTOS=nunca los PDF de «ocultos» no tienen fecha de borrado', () => {
+    const despublicado = new Date('2026-12-01T00:00:00Z');
+    process.env.BIBLIOTECA_DIAS_OCULTOS = 'Nunca';
+    expect(diasOcultos()).toBeNull();
+    expect(fechaBorradoOcultos(despublicado)).toBeNull();
+    process.env.BIBLIOTECA_DIAS_OCULTOS = '30';
+    expect(fechaBorradoOcultos(despublicado)?.toISOString()).toBe('2026-12-31T00:00:00.000Z');
   });
 
   it('local: sube, copia, lee y borra sin salir de la carpeta raíz', async () => {

@@ -19,7 +19,8 @@ const peso = (bytes: number) =>
 
 /**
  * Borra los PDF de los documentos despublicados hace más de BIBLIOTECA_DIAS_OCULTOS días
- * (30 por defecto) para que la carpeta «ocultos» no acumule archivos.
+ * (30 por defecto) para que la carpeta «ocultos» no acumule archivos. Con
+ * BIBLIOTECA_DIAS_OCULTOS=nunca no borra nada.
  *
  * Se pierde solo el archivo. El documento queda despublicado, con la fecha del borrado, y el
  * historial recibe una entrada «archivos_eliminados» del sistema: qué archivos eran (nombre,
@@ -52,6 +53,10 @@ export class LimpiezaOcultosService implements OnApplicationBootstrap {
   /** Devuelve cuántos documentos limpió. */
   async ejecutar(ahora = new Date()): Promise<number> {
     const dias = diasOcultos();
+    if (dias === null) {
+      this.logger.log('BIBLIOTECA_DIAS_OCULTOS=nunca: los PDF de «ocultos» se conservan.');
+      return 0;
+    }
     const limite = new Date(ahora.getTime() - dias * 24 * 60 * 60 * 1000);
     const vencidos = await this.prisma.bibDocumento.findMany({
       where: {

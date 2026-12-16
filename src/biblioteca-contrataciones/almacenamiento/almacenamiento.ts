@@ -27,7 +27,7 @@ export interface OpcionesEnlace {
 
 /** Carpeta de todo lo que está en curaduría: borrador, pendiente, observado. */
 export const CARPETA_PENDIENTE = 'pendiente';
-/** Carpeta de los despublicados. Se vacía a los BIBLIOTECA_DIAS_OCULTOS días. */
+/** Carpeta de los despublicados. Se vacía a los BIBLIOTECA_DIAS_OCULTOS días (o nunca). */
 export const CARPETA_OCULTOS = 'ocultos';
 
 /** Carpeta de destino de cada macro-tipo al aprobarse (sección 3.1 de la documentación). */
@@ -57,8 +57,19 @@ export function minutosEnlace(): number {
   return Number.isFinite(valor) && valor > 0 ? valor : 10;
 }
 
-/** Días que un despublicado conserva sus PDF en «ocultos» (BIBLIOTECA_DIAS_OCULTOS, 30). */
-export function diasOcultos(): number {
-  const valor = Number(process.env.BIBLIOTECA_DIAS_OCULTOS);
-  return Number.isFinite(valor) && valor >= 0 ? valor : 30;
+/**
+ * Días que un despublicado conserva sus PDF en «ocultos» (BIBLIOTECA_DIAS_OCULTOS, 30 por
+ * defecto). `null` con BIBLIOTECA_DIAS_OCULTOS=nunca: los archivos no se borran jamás.
+ */
+export function diasOcultos(): number | null {
+  const crudo = (process.env.BIBLIOTECA_DIAS_OCULTOS ?? '').trim().toLowerCase();
+  if (crudo === 'nunca') return null;
+  const valor = Number(crudo);
+  return crudo !== '' && Number.isFinite(valor) && valor >= 0 ? valor : 30;
+}
+
+/** Fecha en que se borrarán los PDF de un despublicado; null si no se borran. */
+export function fechaBorradoOcultos(despublicadoAt: Date): Date | null {
+  const dias = diasOcultos();
+  return dias === null ? null : new Date(despublicadoAt.getTime() + dias * 24 * 60 * 60 * 1000);
 }
