@@ -98,39 +98,61 @@ siempre. Cada documento despublicado trae `archivos_se_borran_el`: la fecha del 
 
 ### Variables
 
-Ver `.env.example`, sección «Biblioteca Legal»: `BIBLIOTECA_ALMACENAMIENTO`,
-`BIBLIOTECA_DIRECTORIO_LOCAL`, `BIBLIOTECA_DIAS_OCULTOS`, `BIBLIOTECA_MINUTOS_ENLACE`,
-`BIBLIOTECA_URL_PUBLICA_API`, `BIBLIOTECA_SECRETO_ENLACES` y `BIBLIOTECA_CLAVE_EXPRESS`.
+Ver `.env.example`, sección «Biblioteca Legal». Van en el servidor del API (Render).
 
-### Pendiente: Google Cloud Storage
+| Variable                                                    | Valor                                                                                                                          |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `BIBLIOTECA_ALMACENAMIENTO`                                 | `local` (desarrollo) o `gcs` (staging y producción)                                                                            |
+| `BIBLIOTECA_GCS_BUCKET`                                     | Nombre del bucket, sin `gs://`                                                                                                 |
+| `BIBLIOTECA_GCS_PREFIJO`                                    | Opcional: carpeta raíz dentro del bucket (`staging`, `produccion`) si comparten bucket                                         |
+| `BIBLIOTECA_GCS_CREDENCIALES`                               | Llave JSON de la cuenta de servicio, tal cual o en base64. Vacía: `GOOGLE_APPLICATION_CREDENTIALS` o la identidad de Cloud Run |
+| `BIBLIOTECA_DIRECTORIO_LOCAL`                               | Solo con `local`                                                                                                               |
+| `BIBLIOTECA_DIAS_OCULTOS`                                   | Días (30) o `nunca`                                                                                                            |
+| `BIBLIOTECA_MINUTOS_ENLACE`                                 | Validez de los enlaces (10)                                                                                                    |
+| `BIBLIOTECA_URL_PUBLICA_API` y `BIBLIOTECA_SECRETO_ENLACES` | Solo con `local`: con `gcs` los enlaces los firma Google                                                                       |
+| `BIBLIOTECA_CLAVE_EXPRESS`                                  | Clave de servicio del servidor de Express                                                                                      |
 
-Hoy solo existe `BIBLIOTECA_ALMACENAMIENTO=local`, que sirve para desarrollo: **en Render el
-disco se borra en cada despliegue**, así que la Biblioteca no debe desplegarse con `local`.
+Con `gcs`, un bucket vacío o una llave mal pegada detienen el arranque del API; si el bucket no
+existe o la cuenta no tiene permiso, el API arranca y lo dice en el log
+(`No se pudo acceder a gs://…`).
 
-Para pasar a GCS:
+### Google Cloud Storage
 
-1. Crear un bucket privado por ambiente (acceso uniforme y prevención de acceso público).
-2. Crear una cuenta de servicio con `roles/storage.objectAdmin` **solo sobre ese bucket** y una
-   clave JSON. Si la organización bloquea la creación de claves
-   (`iam.disableServiceAccountKeyCreation`), lo habilita un administrador de la organización.
-3. En Render: subir la clave como _Secret File_ y definir
-   `GOOGLE_APPLICATION_CREDENTIALS=/etc/secrets/<archivo>.json`.
-4. Escribir `AlmacenamientoGcs` (implementa `AlmacenamientoBiblioteca` con `@google-cloud/storage`:
-   `save`, `copy`, `delete`, `createReadStream` y `getSignedUrl`) y registrarlo en
-   `crearAlmacenamiento` con `BIBLIOTECA_ALMACENAMIENTO=gcs`.
-5. Agregar la regla de ciclo de vida para `ocultos/`, con el mismo número de días:
+Con `BIBLIOTECA_ALMACENAMIENTO=gcs` las rutas del API son los nombres de objeto del bucket
+(bajo `BIBLIOTECA_GCS_PREFIJO` si hay). El bucket es **privado**: Pro y el Admin abren los PDF
+con URL firmadas V4 de Google, que vencen a los `BIBLIOTECA_MINUTOS_ENLACE` minutos y ya traen
+el modo (ver o descargar) y el nombre del archivo. Express nunca recibe un enlace: el API lee el
+objeto y se lo pasa a su servidor. Las carpetas no se crean: aparecen con el primer PDF.
 
-```json
-{
-  "rule": [
-    { "action": { "type": "Delete" }, "condition": { "age": 30, "matchesPrefix": ["ocultos/"] } }
-  ]
-}
+Configuración, una vez por ambiente:
+
+1. **Bucket**: Cloud Storage → Crear. Región `us-east1` (o la del resto del proyecto), clase
+   Standard, **acceso uniforme** y **prevención de acceso público** activada.
+2. **Cuenta de servicio**: IAM → Cuentas de servicio → Crear (`biblioteca-api`), sin roles de
+   proyecto.
+3. **Permiso solo sobre el bucket**: en el bucket → Permisos → Otorgar acceso → la cuenta de
+   servicio con el rol **Storage Object Admin** (`roles/storage.objectAdmin`).
+4. **Llave**: en la cuenta de servicio → Claves → Agregar clave → JSON. Si la organización lo
+   bloquea (`iam.disableServiceAccountKeyCreation`), lo habilita un administrador.
+5. **Render**: `BIBLIOTECA_ALMACENAMIENTO=gcs`, `BIBLIOTECA_GCS_BUCKET` y
+   `BIBLIOTECA_GCS_CREDENCIALES` con el JSON (o su base64). Alternativa: subir la llave como
+   _Secret File_ y definir `GOOGLE_APPLICATION_CREDENTIALS=/etc/secrets/<archivo>.json`.
+
+Con gcloud, los pasos 1 a 4:
+
+```
+gcloud storage buckets create gs://<bucket> --location=us-east1 --uniform-bucket-level-access --public-access-prevention
+gcloud iam service-accounts create biblioteca-api --display-name="Biblioteca Legal (API)"
+gcloud storage buckets add-iam-policy-binding gs://<bucket> --member=serviceAccount:biblioteca-api@<proyecto>.iam.gserviceaccount.com --role=roles/storage.objectAdmin
+gcloud iam service-accounts keys create llave-biblioteca.json --iam-account=biblioteca-api@<proyecto>.iam.gserviceaccount.com
 ```
 
-```
-gcloud storage buckets update gs://<bucket> --lifecycle-file=regla-ocultos.json
-```
+**No crear regla de ciclo de vida para `ocultos/`.** El borrado lo hace la tarea diaria del API,
+que deja el registro en el historial y marca el documento para que no se ofrezca restaurarlo. Si
+el bucket borrara por su cuenta, el documento quedaría sin PDF y sin rastro de por qué.
 
-6. Opcional: poner en 0 días el _soft delete_ del bucket, para que lo borrado no se cobre una
-   semana más.
+Opcional: el _soft delete_ del bucket (7 días por defecto) guarda lo borrado una semana más,
+cobrándolo. Sirve como red ante un borrado por error; ponerlo en 0 si no se quiere ese costo.
+
+Si cambia el bucket después de tener documentos, hay que copiar los objetos al nuevo
+(`gcloud storage cp -r gs://viejo/* gs://nuevo/`): la base guarda solo las rutas.

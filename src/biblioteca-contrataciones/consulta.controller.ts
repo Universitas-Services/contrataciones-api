@@ -12,19 +12,13 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import { AlmacenamientoBiblioteca } from './almacenamiento/almacenamiento';
+import { AlmacenamientoBiblioteca, disposicion } from './almacenamiento/almacenamiento';
 import { EnlacesFirmados } from './almacenamiento/enlaces-firmados';
 import { ClaveArchivoPipe } from './clave-archivo.pipe';
 import { ConsultaBibliotecaGuard, type RequestBiblioteca } from './consulta.guard';
 import { ConsultaBibliotecaService, type ConsumidorBiblioteca } from './consulta.service';
 import { EnlaceArchivoQueryDto, ListarPublicadosQueryDto } from './dto/biblioteca.dto';
 import { CLAVES_ARCHIVO, type ClaveArchivo } from './tipos';
-
-/** `Content-Disposition` con el nombre original (acentos incluidos). */
-function disposicion(tipo: 'inline' | 'attachment', nombre: string): string {
-  const ascii = nombre.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
-  return `${tipo}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(nombre)}`;
-}
 
 const consumidor = (req: RequestBiblioteca): ConsumidorBiblioteca =>
   req.consumidorBiblioteca ?? { tipo: 'usuario', puedeDescargar: true };

@@ -206,3 +206,7 @@ config.local.js
 .env.bak*
 .env.*.bak
 *.env.bak
+
+# Llaves de cuentas de servicio de Google Cloud (Biblioteca Legal): nunca al repositorio
+llave-*.json
+*-service-account*.json

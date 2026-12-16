@@ -3,8 +3,8 @@ import type { TipoDocumento } from '../tipos';
 
 /**
  * Dónde viven los PDF de la Biblioteca. Es una interfaz para poder cambiar de proveedor
- * sin tocar el flujo: hoy hay una implementación local (`AlmacenamientoLocal`) y, cuando exista
- * el bucket, habrá una de Google Cloud Storage con los mismos métodos.
+ * sin tocar el flujo: `AlmacenamientoLocal` (disco, para desarrollo) y `AlmacenamientoGcs`
+ * (bucket de Google Cloud Storage, para staging y producción).
  *
  * Las rutas son relativas al bucket o a la carpeta raíz: `<carpeta>/<idDocumento>/<archivo>.pdf`.
  */
@@ -50,6 +50,12 @@ export function rutaEnCarpeta(carpeta: string, ruta: string): string {
 }
 
 export const carpetaDe = (ruta: string) => ruta.split('/')[0];
+
+/** `Content-Disposition` con el nombre original (acentos incluidos). */
+export function disposicion(tipo: 'inline' | 'attachment', nombre: string): string {
+  const ascii = nombre.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+  return `${tipo}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(nombre)}`;
+}
 
 /** Minutos de validez de los enlaces firmados (BIBLIOTECA_MINUTOS_ENLACE, 10 por defecto). */
 export function minutosEnlace(): number {
