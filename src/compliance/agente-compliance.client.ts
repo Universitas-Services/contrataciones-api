@@ -55,11 +55,11 @@ const UNA_HORA = 60 * 60 * 1000;
 const ESPERA_CHAT_MS = 60 * 1000;
 
 /**
- * Modalidades que la aplicación ya construyó. El agente puede tener otras disponibles
- * (Contratación Directa): se bloquean aquí hasta que existan en el backend y el frontend.
+ * Modalidades que la aplicación ya construyó. Si el agente tiene otras disponibles,
+ * se bloquean aquí hasta que existan en el backend y el frontend.
  * También se envían al chat, para que no ofrezca las demás.
  */
-const MODALIDADES_HABILITADAS = new Set(['CA_ACTO_UNICO_APERTURA_UNICA']);
+const MODALIDADES_HABILITADAS = new Set(['CA_ACTO_UNICO_APERTURA_UNICA', 'CONTRATACION_DIRECTA']);
 
 function soloHabilitadas(catalogo: CatalogoAgente): CatalogoAgente {
   return {

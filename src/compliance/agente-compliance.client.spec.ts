@@ -90,11 +90,11 @@ describe('AgenteComplianceClient', () => {
     await cliente().conversar({ mensaje: 'hola' } as never);
     expect(http.post.mock.calls[0][1]).toEqual({
       mensaje: 'hola',
-      modalidades_habilitadas: ['CA_ACTO_UNICO_APERTURA_UNICA'],
+      modalidades_habilitadas: ['CA_ACTO_UNICO_APERTURA_UNICA', 'CONTRATACION_DIRECTA'],
     });
   });
 
-  it('bloquea Contratación Directa aunque el agente la dé por disponible', async () => {
+  it('bloquea las modalidades no construidas aunque el agente las dé por disponibles', async () => {
     const modalidad = (valor: string, estado: string) => ({
       valor,
       nombre: valor,
@@ -106,6 +106,7 @@ describe('AgenteComplianceClient', () => {
         modalidades: [
           modalidad('CA_ACTO_UNICO_APERTURA_UNICA', 'disponible'),
           modalidad('CONTRATACION_DIRECTA', 'disponible'),
+          modalidad('CONSULTA_DE_PRECIOS', 'disponible'),
           modalidad('CONCURSO_CERRADO', 'sin_cuestionarios'),
         ],
         tipos_contratacion: [],
@@ -113,6 +114,7 @@ describe('AgenteComplianceClient', () => {
     });
     const { modalidades } = await cliente().obtenerCatalogo();
     expect(modalidades.map((m) => m.estado)).toEqual([
+      'disponible',
       'disponible',
       'sin_validar',
       'sin_cuestionarios',
