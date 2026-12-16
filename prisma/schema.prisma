@@ -95,6 +95,15 @@ model Usuario {
   ticketsSoporteCreados TicketSoporte[]        @relation("TicketsCreados")
   mensajesSoporte       MensajeTicket[]
 
+
+  // Biblioteca Legal de Contrataciones Públicas
+  bibDocumentosCreados   BibDocumento[]         @relation("BibDocumentoCreadoPor")
+  bibDocumentosEditados  BibDocumento[]         @relation("BibDocumentoActualizadoPor")
+  bibDocumentosRevisados BibDocumento[]         @relation("BibDocumentoRevisadoPor")
+  bibArchivosSubidos     BibArchivo[]
+  bibHistorial           BibHistorial[]
+  bibEtiquetasCreadas    BibEtiqueta[]
+  bibOpcionesCatalogo    BibCatalogoOpcion[]
   @@index([enteId, rol])
   @@index([supervisorId])
   @@index([email])
@@ -1249,6 +1258,9 @@ enum RolUsuario {
   EJECUTOR
   VISUALIZADOR
   SUPERVISOR
+  // Biblioteca Legal de Contrataciones Públicas (personal de UNIVERSITAS, sin ente)
+  CURADOR
+  REVISOR
 }
 
 enum TipoPersona {
@@ -1758,4 +1770,184 @@ model MensajeCompliance {
 
   @@index([expedienteId, createdAt])
   @@map("tb_mensaje_compliance")
+}
+
+enum TipoDocumentoBiblioteca {
+  LEGISLACION
+  LEGISLACION_INTERNACIONAL
+  ORDENANZA
+  INSTRUMENTO_INTERNACIONAL
+  SENTENCIA
+  SENTENCIA_INTERNACIONAL
+  DOCTRINA_ADMINISTRATIVA
+  DOCTRINA
+  OTRO
+}
+
+enum EstadoFlujoBiblioteca {
+  BORRADOR
+  PENDIENTE_APROBACION
+  OBSERVADO
+  PUBLICADO
+  /// El revisor lo retiró de la biblioteca. Sus PDF pasan a la carpeta «ocultos» y se borran
+  /// a los BIBLIOTECA_DIAS_OCULTOS días si nadie lo corrige y lo reenvía.
+  DESPUBLICADO
+}
+
+enum AccionHistorialBiblioteca {
+  CREADO
+  EDITADO
+  ENVIADO_REVISION
+  APROBADO
+  RECHAZADO
+  PUBLICADO
+  DESPUBLICADO
+}
+
+enum ClaveArchivoBiblioteca {
+  PRINCIPAL
+  OCR
+  TRADUCIDO
+}
+
+/// Documento legal de la biblioteca.
+model BibDocumento {
+  id                   String                  @id @default(uuid()) @map("id_documento")
+  tipoDocumento        TipoDocumentoBiblioteca @map("tipo_documento")
+  estadoFlujo          EstadoFlujoBiblioteca   @default(BORRADOR) @map("estado_flujo")
+  /// Sube con cada edición enviada de nuevo a revisión y al editar un documento publicado.
+  version              Int                     @default(1)
+  /// Se calcula a partir de los campos del tipo (título íntegro, caso…).
+  titulo               String                  @db.VarChar(500)
+  /// Campos propios del tipo («Parametrización»): gaceta, tribunal, sala, país, fechas…
+  campos               Json                    @default("{}")
+  categorias           String[]                @default([])
+  otrosTemas           String[]                @default([]) @map("otros_temas")
+  resumenDescriptivo   String                  @default("") @map("resumen_descriptivo")
+  resumenCorto         String                  @default("") @map("resumen_corto")
+  palabraClave         String                  @default("") @map("palabra_clave") @db.VarChar(255)
+  /// El PDF principal es solo imagen: exige el PDF procesado con OCR.
+  noLegible            Boolean                 @default(false) @map("no_legible")
+  /// Casilla «Legibilidad OCR» del PDF procesado (opcional).
+  legibleOcr           Boolean?                @map("legible_ocr")
+  /// Motivo del último rechazo (lo ve el curador en Correcciones pendientes).
+  motivoRechazo        String?                 @map("motivo_rechazo")
+  /// Motivo con el que el revisor lo retiró de la biblioteca.
+  motivoDespublicacion String?                 @map("motivo_despublicacion")
+  despublicadoAt       DateTime?               @map("despublicado_at")
+  /// Los PDF de un despublicado se borraron al vencer el plazo de «ocultos».
+  archivosEliminadosAt DateTime?               @map("archivos_eliminados_at")
+  creadoPorId          String                  @map("id_creado_por")
+  actualizadoPorId     String                  @map("id_actualizado_por")
+  revisadoPorId        String?                 @map("id_revisado_por")
+  createdAt            DateTime                @default(now()) @map("created_at")
+  updatedAt            DateTime                @updatedAt @map("updated_at")
+  publicadoAt          DateTime?               @map("publicado_at")
+  deletedAt            DateTime?               @map("deleted_at")
+
+  creadoPor      Usuario                @relation("BibDocumentoCreadoPor", fields: [creadoPorId], references: [id], onDelete: Restrict)
+  actualizadoPor Usuario                @relation("BibDocumentoActualizadoPor", fields: [actualizadoPorId], references: [id], onDelete: Restrict)
+  revisadoPor    Usuario?               @relation("BibDocumentoRevisadoPor", fields: [revisadoPorId], references: [id], onDelete: Restrict)
+  archivos       BibArchivo[]
+  historial      BibHistorial[]
+  etiquetas      BibDocumentoEtiqueta[]
+
+  @@index([estadoFlujo, tipoDocumento])
+  @@index([creadoPorId, estadoFlujo])
+  @@index([titulo])
+  @@map("tb_bib_documento")
+}
+
+/// PDF de un documento: principal, OCR o traducido (uno de cada clase).
+model BibArchivo {
+  id          String                 @id @default(uuid()) @map("id_archivo")
+  documentoId String                 @map("id_documento")
+  clave       ClaveArchivoBiblioteca
+  nombre      String                 @db.VarChar(255)
+  tamanoBytes Int                    @map("tamano_bytes")
+  tipoMime    String                 @map("tipo_mime") @db.VarChar(100)
+  /// Ruta del objeto en el almacenamiento (p. ej. «legislacion/<id>/principal-1734.pdf»).
+  /// No es una URL: el API genera un enlace firmado y temporal cada vez que se pide.
+  ruta        String
+  subidoPorId String                 @map("id_subido_por")
+  subidoAt    DateTime               @default(now()) @map("subido_at")
+
+  documento BibDocumento @relation(fields: [documentoId], references: [id], onDelete: Cascade)
+  subidoPor Usuario      @relation(fields: [subidoPorId], references: [id], onDelete: Restrict)
+
+  @@unique([documentoId, clave])
+  @@map("tb_bib_archivo")
+}
+
+/// Bitácora del flujo: quién hizo qué, cuándo, con qué motivo y qué cambió.
+model BibHistorial {
+  id             String                    @id @default(uuid()) @map("id_historial")
+  documentoId    String                    @map("id_documento")
+  version        Int
+  accion         AccionHistorialBiblioteca
+  estadoAnterior EstadoFlujoBiblioteca?    @map("estado_anterior")
+  estadoNuevo    EstadoFlujoBiblioteca     @map("estado_nuevo")
+  motivo         String?
+  /// [{ campo, antes, despues }]
+  cambios        Json                      @default("[]")
+  usuarioId      String                    @map("id_usuario")
+  /// Rol con el que actuó (CURADOR o REVISOR), aunque el usuario cambie de rol después.
+  rol            RolUsuario
+  createdAt      DateTime                  @default(now()) @map("created_at")
+
+  documento BibDocumento @relation(fields: [documentoId], references: [id], onDelete: Cascade)
+  usuario   Usuario      @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+
+  @@index([documentoId, createdAt])
+  @@map("tb_bib_historial")
+}
+
+/// Catálogo de etiquetas. Se desactivan en vez de borrarse.
+model BibEtiqueta {
+  id          String   @id @default(uuid()) @map("id_etiqueta")
+  nombre      String   @db.VarChar(100)
+  /// Sin mayúsculas ni acentos: evita «Licitación» y «licitacion» a la vez.
+  slug        String   @unique @db.VarChar(120)
+  activa      Boolean  @default(true)
+  creadoPorId String   @map("id_creado_por")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  creadoPor  Usuario                @relation(fields: [creadoPorId], references: [id], onDelete: Restrict)
+  documentos BibDocumentoEtiqueta[]
+
+  @@map("tb_bib_etiqueta")
+}
+
+/// Etiquetas de cada documento (N a N).
+model BibDocumentoEtiqueta {
+  documentoId String @map("id_documento")
+  etiquetaId  String @map("id_etiqueta")
+
+  documento BibDocumento @relation(fields: [documentoId], references: [id], onDelete: Cascade)
+  etiqueta  BibEtiqueta  @relation(fields: [etiquetaId], references: [id], onDelete: Restrict)
+
+  @@id([documentoId, etiquetaId])
+  @@index([etiquetaId])
+  @@map("tb_bib_documento_etiqueta")
+}
+
+/// Opciones de los combos del formulario (países, tribunales, tipos de doctrina…).
+/// El valor elegido se guarda como texto en `campos`: no hay FK con los documentos.
+model BibCatalogoOpcion {
+  id               String   @id @default(uuid()) @map("id_opcion")
+  catalogo         String   @db.VarChar(50)
+  valor            String   @db.VarChar(255)
+  valorNormalizado String   @map("valor_normalizado") @db.VarChar(255)
+  /// La agregó un curador con «[+] Agregar».
+  personalizada    Boolean  @default(false)
+  activa           Boolean  @default(true)
+  /// Null en las opciones de base.
+  creadoPorId      String?  @map("id_creado_por")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  creadoPor Usuario? @relation(fields: [creadoPorId], references: [id], onDelete: Restrict)
+
+  @@unique([catalogo, valorNormalizado])
+  @@map("tb_bib_catalogo_opcion")
 }

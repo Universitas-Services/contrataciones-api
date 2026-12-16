@@ -123,6 +123,8 @@ docker-compose.override.yml
 # UPLOADS & GENERATED FILES
 # ============================================================================
 uploads/
+# PDF de la Biblioteca Legal con almacenamiento local (BIBLIOTECA_ALMACENAMIENTO=local)
+almacenamiento-privado/
 generated/
 temp/
 tmp/
