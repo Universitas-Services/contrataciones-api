@@ -1932,6 +1932,8 @@ enum AccionHistorialBiblioteca {
   DESPUBLICADO
   /// Lo registra el sistema al borrar los PDF que pasaron BIBLIOTECA_DIAS_OCULTOS en «ocultos».
   ARCHIVOS_ELIMINADOS
+  /// El revisor deshizo una despublicación sin cambios: vuelve a publicado sin otra revisión.
+  RESTAURADO
 }
 
 enum ClaveArchivoBiblioteca {
