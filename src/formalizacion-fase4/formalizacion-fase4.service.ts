@@ -1,3 +1,5 @@
+import { condicionesDirecta } from '../contratacion-directa/documentos/fase1-documentos.mapper';
+import type { ModulosDirecta } from '../contratacion-directa/contratacion-directa.reglas';
 import {
   Injectable,
   NotFoundException,
@@ -963,6 +965,16 @@ export class FormalizacionFase4Service {
 
   /** Lo marcado en Fase 1 que decide qué bloques de garantías lleva el contrato. */
   private async condicionesBloques(expedienteId: string): Promise<CondicionesBloques> {
+    // En CD las casillas son de los Aspectos Generales de su Fase 1 (Misael y Nancy, 16-12).
+    const directa = await this.prisma.contratacionDirecta.findUnique({
+      where: { expedienteId },
+      select: { modulos: true },
+    });
+    if (directa) {
+      return condicionesDirecta({
+        modulos: (directa.modulos ?? {}) as unknown as ModulosDirecta,
+      });
+    }
     const fase = await this.prisma.fasePreparatoria.findUnique({
       where: { expedienteId },
       select: SELECT_CONDICIONES,

@@ -168,7 +168,10 @@ export function horaDoce(valor: unknown): string {
   return `${String(h12).padStart(2, '0')}:${m[2]} ${h < 12 ? 'a. m.' : 'p. m.'}`;
 }
 
-export function datosDe(ctx: ContextoFase1, modulo: keyof ModulosDirecta): DatosDirecta {
+export function datosDe(
+  ctx: Pick<ContextoFase1, 'modulos'>,
+  modulo: keyof ModulosDirecta,
+): DatosDirecta {
   return ctx.modulos[modulo]?.datos ?? {};
 }
 
@@ -176,7 +179,7 @@ export function datosDe(ctx: ContextoFase1, modulo: keyof ModulosDirecta): Datos
  * Bloques de la cláusula de garantías del contrato de CD: los decide la tarjeta de Aspectos
  * Generales de la Fase 1 de CD, no la fase preparatoria de CA (Misael 14-12).
  */
-export function condicionesDirecta(ctx: ContextoFase1) {
+export function condicionesDirecta(ctx: Pick<ContextoFase1, 'modulos'>) {
   const ag = datosDe(ctx, 'aspectos-generales');
   return condicionesDe({
     retencionFielCumplimiento: si(ag.retencionFielCumplimiento),
