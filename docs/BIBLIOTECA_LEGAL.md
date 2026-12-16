@@ -20,21 +20,22 @@ borrador ──enviar──► pendiente_aprobacion ──aprobar──► publi
 
 Curaduría (`/biblioteca-contrataciones`, JWT con rol `CURADOR` o `REVISOR`):
 
-| Método y ruta                                           | Rol     | Qué hace                                           |
-| ------------------------------------------------------- | ------- | -------------------------------------------------- |
-| `GET /dashboard`                                        | ambos   | Conteos por estado y actividad reciente            |
-| `GET /documentos?estado=&tipo=&search=`                 | ambos   | Pipeline y bandejas (el curador solo ve lo suyo)   |
-| `GET /documentos/:id` · `GET /documentos/:id/historial` | ambos   | Detalle y línea de tiempo                          |
-| `POST /documentos` · `PUT /documentos/:id`              | curador | Crear borrador · editar                            |
-| `POST /documentos/:id/archivos/:clave`                  | curador | Subir PDF `principal`, `ocr` o `traducido` (25 MB) |
-| `DELETE /documentos/:id/archivos/:clave`                | curador | Quitar un PDF                                      |
-| `GET /documentos/:id/archivos/:clave/url?descarga=`     | ambos   | Enlace firmado y temporal                          |
-| `POST /documentos/:id/enviar`                           | curador | Validar y pasar a revisión                         |
-| `POST /documentos/:id/aprobar`                          | revisor | Publicar y mover el PDF a la carpeta del tipo      |
-| `POST /documentos/:id/rechazar`                         | revisor | Observar, con motivo                               |
-| `POST /documentos/:id/despublicar`                      | revisor | Retirar, con motivo; el PDF pasa a `ocultos/`      |
-| `GET/POST/PUT/DELETE /etiquetas`                        | curador | Catálogo de etiquetas (baja lógica)                |
-| `GET/POST /catalogos/:nombre`                           | curador | Opciones de los desplegables y alta con «+»        |
+| Método y ruta                                           | Rol     | Qué hace                                                                                                                                                                          |
+| ------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /dashboard`                                        | ambos   | Conteos por estado y actividad reciente                                                                                                                                           |
+| `GET /documentos?estado=&tipo=&search=`                 | ambos   | Pipeline y bandejas (el curador solo ve lo suyo)                                                                                                                                  |
+| `GET /documentos/:id` · `GET /documentos/:id/historial` | ambos   | Detalle y línea de tiempo                                                                                                                                                         |
+| `POST /documentos` · `PUT /documentos/:id`              | curador | Crear borrador · editar                                                                                                                                                           |
+| `POST /documentos/:id/archivos/:clave`                  | curador | Subir PDF `principal`, `ocr` o `traducido` (25 MB)                                                                                                                                |
+| `DELETE /documentos/:id/archivos/:clave`                | curador | Quitar un PDF                                                                                                                                                                     |
+| `GET /documentos/:id/archivos/:clave/url?descarga=`     | ambos   | Enlace firmado y temporal                                                                                                                                                         |
+| `POST /documentos/:id/enviar`                           | curador | Validar y pasar a revisión                                                                                                                                                        |
+| `POST /documentos/:id/aprobar`                          | revisor | Publicar y mover el PDF a la carpeta del tipo                                                                                                                                     |
+| `POST /documentos/:id/rechazar`                         | revisor | Observar, con motivo                                                                                                                                                              |
+| `POST /documentos/:id/despublicar`                      | revisor | Retirar, con motivo; el PDF pasa a `ocultos/`                                                                                                                                     |
+| `POST /documentos/:id/restaurar`                        | revisor | Deshacer una despublicación, con motivo: vuelve a publicado sin otra revisión. Solo si nadie lo editó desde entonces y sus PDF siguen en `ocultos/` (`restaurable` en el detalle) |
+| `GET/POST/PUT/DELETE /etiquetas`                        | curador | Catálogo de etiquetas (baja lógica)                                                                                                                                               |
+| `GET/POST /catalogos/:nombre`                           | curador | Opciones de los desplegables y alta con «+»                                                                                                                                       |
 
 Consulta (`/biblioteca-contrataciones/publicados`, solo documentos publicados):
 

@@ -45,7 +45,9 @@ export type AccionHistorial =
   | 'publicado'
   | 'despublicado'
   /** El sistema borró los PDF vencidos en «ocultos»; `cambios` guarda qué archivos eran. */
-  | 'archivos_eliminados';
+  | 'archivos_eliminados'
+  /** El revisor deshizo una despublicación: vuelve a publicado sin otra revisión. */
+  | 'restaurado';
 
 export type RolBiblioteca = 'curador' | 'revisor';
 
@@ -101,6 +103,11 @@ export interface DocumentoBiblioteca {
   motivo_rechazo: string | null;
   motivo_despublicacion: string | null;
   despublicado_at: string | null;
+  /**
+   * Solo en el detalle: true si el revisor puede restaurarlo (despublicado, con sus PDF y sin
+   * ediciones desde la despublicación).
+   */
+  restaurable?: boolean;
   /** Fecha en que se borraron los PDF de un despublicado (venció el plazo de «ocultos»). */
   archivos_eliminados_at: string | null;
   /** Cuándo se borrarán sus PDF si sigue despublicado; null si no aplica o si no se borran. */

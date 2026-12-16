@@ -180,7 +180,29 @@ export class DocumentosService {
   }
 
   async obtener(id: string, op: Operador) {
-    return aDocumento(await this.buscar(id, op));
+    const doc = await this.buscar(id, op);
+    return { ...aDocumento(doc), restaurable: (await this.porQueNoRestaurable(doc)) === null };
+  }
+
+  /**
+   * Por qué un documento no se puede restaurar, o null si se puede. Restaurar publica sin otra
+   * revisión, así que solo vale para un despublicado intacto: con sus PDF y sin ediciones
+   * desde la despublicación (lo último en su historial es la despublicación).
+   */
+  private async porQueNoRestaurable(doc: DocumentoDb, tx: Tx = this.prisma) {
+    if (doc.estadoFlujo !== 'DESPUBLICADO') return 'Solo se restaura un documento despublicado.';
+    if (doc.archivosEliminadosAt || !doc.archivos.some((a) => a.clave === 'PRINCIPAL')) {
+      return 'Sus PDF ya se borraron: el curador debe adjuntarlos y reenviarlo a revisión.';
+    }
+    const ultimo = await tx.bibHistorial.findFirst({
+      where: { documentoId: doc.id },
+      orderBy: { createdAt: 'desc' },
+      select: { accion: true },
+    });
+    if (ultimo?.accion !== 'DESPUBLICADO') {
+      return 'Se editó después de despublicarlo: el curador debe reenviarlo a revisión.';
+    }
+    return null;
   }
 
   async historial(id: string, op: Operador) {
@@ -501,6 +523,41 @@ export class DocumentosService {
         },
       });
       await this.registrar(tx, actualizado, 'despublicado', 'publicado', op, limpio);
+    });
+    return this.obtener(id, op);
+  }
+
+  /**
+   * El revisor deshace una despublicación: el documento vuelve a publicado (misma versión y
+   * fecha de publicación) y sus PDF pasan de «ocultos» a la carpeta de su tipo.
+   */
+  async restaurar(id: string, motivo: string, op: Operador) {
+    if (op.rol !== 'REVISOR') throw new ForbiddenException('Solo el revisor restaura.');
+    const limpio = motivo?.trim();
+    if (!limpio) {
+      throw new BadRequestException({
+        statusCode: 400,
+        message: 'El motivo de la restauración es obligatorio.',
+        detalles: { motivo: 'El motivo de la restauración es obligatorio.' },
+      });
+    }
+    const doc = await this.buscar(id, op);
+    const impedimento = await this.porQueNoRestaurable(doc);
+    if (impedimento) throw new ConflictException(impedimento);
+    await this.moverYActualizar(doc, CARPETA_POR_TIPO[deTipoDb(doc.tipoDocumento)], async (tx) => {
+      const actual = await this.buscar(id, op, tx);
+      const otroImpedimento = await this.porQueNoRestaurable(actual, tx);
+      if (otroImpedimento) throw new ConflictException(otroImpedimento);
+      const actualizado = await tx.bibDocumento.update({
+        where: { id },
+        data: {
+          estadoFlujo: 'PUBLICADO',
+          motivoDespublicacion: null,
+          despublicadoAt: null,
+          revisadoPorId: op.id,
+        },
+      });
+      await this.registrar(tx, actualizado, 'restaurado', 'despublicado', op, limpio);
     });
     return this.obtener(id, op);
   }

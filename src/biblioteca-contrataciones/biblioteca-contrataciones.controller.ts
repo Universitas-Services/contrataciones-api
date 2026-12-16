@@ -34,6 +34,7 @@ import { DocumentosService, type Operador } from './documentos.service';
 import { CatalogosService, EtiquetasService } from './etiquetas-catalogos.service';
 import {
   DespublicarDocumentoDto,
+  RestaurarDocumentoDto,
   EnlaceArchivoQueryDto,
   GuardarDocumentoDto,
   ListarDocumentosQueryDto,
@@ -224,6 +225,24 @@ export class BibliotecaContratacionesController {
     @CurrentUser() op: Operador,
   ) {
     return this.documentos.despublicar(id, dto.motivo, op);
+  }
+
+  @Post('documentos/:id/restaurar')
+  @Roles('REVISOR')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Restaurar un despublicado (el motivo es obligatorio)',
+    description:
+      'Deshace una despublicación: el documento vuelve a publicado y sus PDF salen de «ocultos» ' +
+      'a la carpeta de su tipo, sin otra revisión. Solo si nadie lo editó desde que se ' +
+      'despublicó y sus PDF no se borraron; si no, el curador debe reenviarlo a revisión.',
+  })
+  restaurar(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RestaurarDocumentoDto,
+    @CurrentUser() op: Operador,
+  ) {
+    return this.documentos.restaurar(id, dto.motivo, op);
   }
 
   // ---- Etiquetas --------------------------------------------------------------------------

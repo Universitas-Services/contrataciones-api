@@ -124,6 +124,13 @@ export class ListarDocumentosQueryDto {
   limit?: number;
 }
 
+/** Motivo obligatorio para restaurar un despublicado. */
+export class RestaurarDocumentoDto {
+  @ApiProperty({ example: 'Se despublicó por error; el documento estaba correcto.' })
+  @IsString()
+  motivo: string;
+}
+
 /** Motivo obligatorio para despublicar. */
 export class DespublicarDocumentoDto {
   @ApiProperty({ example: 'La ley fue derogada por una reforma posterior.' })
