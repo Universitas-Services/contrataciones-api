@@ -151,13 +151,26 @@ describe('Bloques de garantías de Contratación Directa', () => {
     '<p>Artículo 123 de la LCP, {retencion_fiel_cumplimiento_cd}.{modelo_anticipo_contrato_cd}' +
     '{modelo_garantia_laboral_cd}{modelo_poliza_responsabilidad_civil_cd}</p>';
 
-  it('arma los mismos párrafos que en CA', () => {
+  it('arma los mismos párrafos que en CA, con el estilo «a) GARANTÍA…» de CD (Nancy 16-12)', () => {
     const html = expandirBloques(CD, TODOS);
     expect(html).not.toMatch(/_cd\}/);
     expect(html).toContain('retención equivalente del 10%');
-    expect(html).toContain('Garantía de Anticipo');
-    expect(html).toContain('Garantía Laboral');
-    expect(html).toContain('Póliza de Responsabilidad Civil');
+    expect(html).toContain('<br>b) GARANTÍA DE ANTICIPO: En caso');
+    expect(html).toContain('<br>c) GARANTÍA LABORAL: “LA CONTRATISTA”');
+    expect(html).toContain('<br>d) PÓLIZA DE RESPONSABILIDAD CIVIL: “LA CONTRATISTA”');
+    expect(html).not.toContain('- Garantía');
+  });
+
+  it('las letras siguen solo los bloques que aplican', () => {
+    const html = expandirBloques(CD, { ...TODOS, anticipoContrato: false });
+    expect(html).toContain('<br>b) GARANTÍA LABORAL:');
+    expect(html).toContain('<br>c) PÓLIZA DE RESPONSABILIDAD CIVIL:');
+    expect(html).not.toContain('ANTICIPO');
+  });
+
+  it('en CA se conserva «- Título:»', () => {
+    const html = expandirBloques('<p>{modelo_anticipo_contrato_au_au}</p>', TODOS);
+    expect(html).toContain('<br>- Garantía de Anticipo: En caso');
   });
 
   it('quita las marcas que no aplican', () => {
