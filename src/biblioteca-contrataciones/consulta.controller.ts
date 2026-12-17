@@ -25,8 +25,9 @@ const consumidor = (req: RequestBiblioteca): ConsumidorBiblioteca =>
 
 /**
  * Consulta de la Biblioteca Legal para Pro y Express: solo documentos publicados.
- * Pro entra con su JWT (cualquier rol) y puede ver y descargar; Express entra con la clave de
- * servicio desde su servidor y solo puede ver.
+ * Pro entra con su JWT (cualquier rol) y puede ver y descargar. Express entra desde su servidor
+ * con la clave de servicio y la sesión del usuario: el usuario común solo ve; el admin, además,
+ * descarga (con `contenido?descarga=true`, nunca con enlaces).
  */
 @ApiTags('📚 Biblioteca Legal · Consulta')
 @ApiBearerAuth('JWT-auth')
@@ -72,21 +73,25 @@ export class ConsultaBibliotecaController {
 
   @Get(':id/archivos/:clave/contenido')
   @ApiOperation({
-    summary: 'El PDF para mostrarlo (inline), sin entregar un enlace',
+    summary: 'El PDF en sí, sin entregar un enlace',
     description:
-      'Lo usa el servidor de Express para dibujar el documento sin permitir descargarlo.',
+      'Lo usa el servidor de Express. Sin `descarga` se muestra (inline); con `descarga=true` ' +
+      'se descarga, y solo lo puede pedir quien tiene permiso (admin de Express): si no, 403.',
   })
   @ApiParam({ name: 'clave', enum: CLAVES_ARCHIVO })
   async contenido(
     @Param('id', ParseUUIDPipe) id: string,
     @Param('clave', ClaveArchivoPipe) clave: ClaveArchivo,
+    @Query() query: EnlaceArchivoQueryDto,
+    @Req() req: RequestBiblioteca,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const archivo = await this.consulta.contenido(id, clave);
+    const descarga = query.descarga ?? false;
+    const archivo = await this.consulta.contenido(id, clave, descarga, consumidor(req));
     res.set({
       'Content-Type': archivo.tipoMime || 'application/pdf',
       'Content-Length': String(archivo.tamano),
-      'Content-Disposition': disposicion('inline', archivo.nombre),
+      'Content-Disposition': disposicion(descarga ? 'attachment' : 'inline', archivo.nombre),
       'Cache-Control': 'private, no-store',
     });
     return new StreamableFile(archivo.flujo);

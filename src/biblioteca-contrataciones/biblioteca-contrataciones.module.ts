@@ -6,6 +6,7 @@ import { EnlacesFirmados } from './almacenamiento/enlaces-firmados';
 import { BibliotecaContratacionesController } from './biblioteca-contrataciones.controller';
 import { ArchivosFirmadosController, ConsultaBibliotecaController } from './consulta.controller';
 import { ConsultaBibliotecaService } from './consulta.service';
+import { SesionExpress } from './sesion-express';
 import { DocumentosService } from './documentos.service';
 import { CatalogosService, EtiquetasService } from './etiquetas-catalogos.service';
 import { LimpiezaOcultosService } from './limpieza-ocultos.service';
@@ -52,6 +53,7 @@ async function crearAlmacenamiento(enlaces: EnlacesFirmados): Promise<Almacenami
     EtiquetasService,
     CatalogosService,
     ConsultaBibliotecaService,
+    SesionExpress,
     LimpiezaOcultosService,
   ],
 })
