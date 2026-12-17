@@ -77,11 +77,17 @@ export class AlmacenamientoGcs extends AlmacenamientoBiblioteca {
     return this.config.prefijo ? `${this.config.prefijo}/${ruta}` : ruta;
   }
 
-  /** Comprueba al arrancar que el bucket existe y la cuenta tiene acceso; solo avisa. */
+  /**
+   * Comprueba al arrancar que el bucket existe y la cuenta tiene acceso; solo avisa. Lista un
+   * objeto en vez de leer el bucket: el rol Storage Object Admin no incluye storage.buckets.get.
+   */
   async verificar(): Promise<void> {
     try {
-      const [existe] = await this.bucket.exists();
-      if (!existe) throw new Error('el bucket no existe');
+      await this.bucket.getFiles({
+        maxResults: 1,
+        autoPaginate: false,
+        prefix: this.config.prefijo ? `${this.config.prefijo}/` : undefined,
+      });
       this.logger.log(`PDF de la Biblioteca en gs://${this.config.bucket}/${this.config.prefijo}`);
     } catch (error) {
       this.logger.error(
