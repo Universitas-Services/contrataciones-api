@@ -40,13 +40,12 @@ import { renderizarPlantillaDirecta } from './documentos/plantilla-directa';
 import { conModelosRecaudo } from './modelos-recaudo-directa';
 import { esTerminalCd, invalidarFasesPosteriores } from './avance-fases';
 import { registrarProveedorInvitado } from './proveedor-invitado';
-import { renderizarPildoras } from '../formalizacion-fase4/pildoras.util';
 import { normativasPorLinea, registrarNormativasEnte } from '../biblioteca/normativas-ente.util';
 import {
   datosActaInicio,
   datosActividadesPrevias,
   datosCondiciones,
-  valoresClausulasDirecta,
+  resolverClausulaDirecta,
   datosInvitacion,
   datosOpinionComision,
   montosDesdeSubtotal,
@@ -106,9 +105,7 @@ export class Fase1DirectaService {
     const expediente = await this.acceso.assert(expedienteId, user);
     const estado = await this.leerEstado(this.prisma, expediente);
     const ctx = await this.contextoDocumentos(this.prisma, expediente, estado);
-    return {
-      cuerpoHtml: renderizarPildoras(cuerpoHtml, valoresClausulasDirecta(ctx), 'RESOLVER'),
-    };
+    return { cuerpoHtml: resolverClausulaDirecta(ctx, cuerpoHtml) };
   }
 
   async leerEstado(db: Prisma.TransactionClient, expediente: ExpedienteDirecta) {

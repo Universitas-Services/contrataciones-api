@@ -288,10 +288,12 @@ describe('Variables del contrato de CD con sufijo _cd o _au_au', () => {
     const obras = plano('obras');
     expect(obras).not.toMatch(/_cd\}/);
     expect(obras).toContain('retención equivalente del 10%');
-    expect(obras).toContain('Garantía de Anticipo');
-    expect(obras).toContain('Póliza de Responsabilidad Civil');
+    // Nancy 16-12 y QA 16-12: con letra y mayúsculas, aunque las marcas pasen antes a píldoras.
+    expect(obras).toContain('b) GARANTÍA DE ANTICIPO:');
+    expect(obras).toContain('d) PÓLIZA DE RESPONSABILIDAD CIVIL:');
+    expect(obras).not.toContain('- Garantía');
     const bienes = plano('bienes');
-    expect(bienes).not.toMatch(/_cd\}|Garantía de Anticipo/);
+    expect(bienes).not.toMatch(/_cd\}|GARANTÍA DE ANTICIPO|Garantía de Anticipo/);
   });
 
   it('los bloques de garantías no se piden como variables del contrato (Misael 14-12)', () => {

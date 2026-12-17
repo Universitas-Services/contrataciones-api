@@ -5,7 +5,11 @@ import {
 } from '../../common/utils/date-formatter.util';
 import { montoEnUcau } from '../../common/utils/valor-ucau.util';
 import { cifraEnLetras, porcentajeEnLetras } from '../../common/utils/numero-a-letras.util';
-import { condicionesDe, expandirBloques } from '../../formalizacion-fase4/bloques-contrato';
+import {
+  condicionesDe,
+  expandirBloques,
+  type CondicionesBloques,
+} from '../../formalizacion-fase4/bloques-contrato';
 import {
   ordenarClausulas,
   ordinalClausula,
@@ -179,15 +183,18 @@ export function datosDe(
  * Bloques de la cláusula de garantías del contrato de CD: los decide la tarjeta de Aspectos
  * Generales de la Fase 1 de CD, no la fase preparatoria de CA (Misael 14-12).
  */
-export function condicionesDirecta(ctx: Pick<ContextoFase1, 'modulos'>) {
+export function condicionesDirecta(ctx: Pick<ContextoFase1, 'modulos'>): CondicionesBloques {
   const ag = datosDe(ctx, 'aspectos-generales');
-  return condicionesDe({
-    retencionFielCumplimiento: si(ag.retencionFielCumplimiento),
-    anticipoContrato: si(ag.anticipoContrato),
-    requiereGarantiaLaboral: si(ag.requiereGarantiaLaboral),
-    retencionFianzaLaboral: si(ag.requiereGarantiaLaboral) && si(ag.retencionFianzaLaboral),
-    polizaResponsabilidadCivil: si(ag.polizaResponsabilidadCivil),
-  });
+  return {
+    ...condicionesDe({
+      retencionFielCumplimiento: si(ag.retencionFielCumplimiento),
+      anticipoContrato: si(ag.anticipoContrato),
+      requiereGarantiaLaboral: si(ag.requiereGarantiaLaboral),
+      retencionFianzaLaboral: si(ag.requiereGarantiaLaboral) && si(ag.retencionFianzaLaboral),
+      polizaResponsabilidadCivil: si(ag.polizaResponsabilidadCivil),
+    }),
+    directa: true,
+  };
 }
 
 /** Quita acentos y pasa a minúsculas, para reconocer criterios por su nombre. */
@@ -548,6 +555,19 @@ export function datosInvitacion(ctx: ContextoFase1, invitado: InvitadoDocumento)
  * Fase 1; lo que llega en la Fase 4 (contratista, monto) queda como línea. Lo usan el anexo de
  * las condiciones y la vista previa al agregar una cláusula (QA 14-12).
  */
+/**
+ * Cláusula del repositorio al agregarla al modelo de contrato de la Fase 1 (Misael 15-12): los
+ * bloques de garantías se cambian por su texto, o se quitan si no aplican según los Aspectos
+ * Generales, como en el lienzo de la Fase 4; después se ponen los datos del expediente.
+ */
+export function resolverClausulaDirecta(ctx: ContextoFase1, cuerpoHtml: string): string {
+  return renderizarPildoras(
+    expandirBloques(cuerpoHtml, condicionesDirecta(ctx)),
+    valoresClausulasDirecta(ctx),
+    'RESOLVER',
+  );
+}
+
 export function valoresClausulasDirecta(ctx: ContextoFase1) {
   return resolverTokensFase1({
     descripcionObjeto: ctx.expediente.descripcionObjeto,

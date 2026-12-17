@@ -22,6 +22,12 @@ export interface CondicionesBloques {
   requiereGarantiaLaboral: boolean;
   retencionFianzaLaboral: boolean;
   polizaResponsabilidadCivil: boolean;
+  /**
+   * Contratación Directa: los bloques van con letra y mayúsculas («b) GARANTÍA DE ANTICIPO:»).
+   * Sin el dato se deduce de las marcas `_cd`, pero el editor guarda las píldoras con el id
+   * `_au_au`, así que los contratos de CD lo pasan siempre (QA 16-12).
+   */
+  directa?: boolean;
 }
 
 /** Cada bloque, la casilla de la tarjeta 8 que lo activa y su nombre. */
@@ -127,6 +133,7 @@ export function expandirBloques(html: string, condiciones: CondicionesBloques): 
   // Nancy 16-12: en CD los bloques siguen el estilo de «a) GARANTÍA DE FIEL CUMPLIMIENTO:» con
   // letras seguidas (b, c, d) según los que apliquen; en CA conservan su «- Título:».
   const esDirecta =
+    condiciones.directa ??
     /\{(modelo_anticipo_contrato|modelo_garantia_laboral|modelo_poliza_responsabilidad_civil)_cd\}/.test(
       conPildoras,
     );
