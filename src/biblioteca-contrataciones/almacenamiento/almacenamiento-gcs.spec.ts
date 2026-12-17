@@ -30,7 +30,7 @@ function bucketFalso() {
     },
     createReadStream: () => Readable.from([objetos.get(nombre)!.datos]),
   });
-  const bucket = { file, exists: () => Promise.resolve([true]) };
+  const bucket = { file, getFiles: () => Promise.resolve([[]]) };
   return { objetos, storage: { bucket: () => bucket } as unknown as Storage };
 }
 
