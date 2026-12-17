@@ -22,6 +22,7 @@ import {
   indicador,
   leerCriterios,
   normalizarRif,
+  rifNormalizado,
   numero,
   porcentajeCrs,
   objeto,
@@ -348,7 +349,8 @@ export class Fase1DirectaService {
           where: { id: proveedorId, enteId: expediente.enteId, deletedAt: null },
           select: { rif: true },
         });
-        if (!proveedor || normalizarRif(proveedor.rif) !== rif) {
+        // Un RIF del registro con otro formato no coincide: no es un error del RIF escrito.
+        if (!proveedor || rifNormalizado(proveedor.rif) !== rif) {
           throw new BadRequestException(
             'El proveedor seleccionado debe pertenecer al ente y corresponder al RIF',
           );
