@@ -24,6 +24,7 @@ import type { UsuarioActual } from '../common/types/usuario-actual.type';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { TIPOS_PDF_O_WORD } from '../common/utils/tipos-archivo.util';
 
 @ApiTags('📋 Fase 1 — Preparatoria')
 @ApiBearerAuth('JWT-auth')
@@ -57,7 +58,7 @@ export class RecaudosModeloController {
       new ParseFilePipe({
         validators: [
           new MaxFileSizeValidator({ maxSize: 1024 * 1024 * 10 }), // 10MB
-          new FileTypeValidator({ fileType: /(pdf|docx|doc)$/ }),
+          new FileTypeValidator({ fileType: TIPOS_PDF_O_WORD }),
         ],
       }),
     )
