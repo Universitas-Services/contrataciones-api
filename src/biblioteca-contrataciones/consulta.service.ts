@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { AlmacenamientoBiblioteca, minutosEnlace } from './almacenamiento/almacenamiento';
@@ -16,19 +16,25 @@ import {
 
 /** Quién consulta la biblioteca y qué puede hacer con los PDF. */
 export interface ConsumidorBiblioteca {
-  /** `usuario`: alguien con sesión en este API (Pro, Admin). `express`: el servidor de Express. */
+  /** `usuario`: alguien con sesión en este API (Pro, Admin). `express`: un usuario de Express. */
   tipo: 'usuario' | 'express';
+  /** Pro y Admin: sí. Express: solo su admin. */
   puedeDescargar: boolean;
+  /** Correo del usuario de Express, para los registros. */
+  email?: string;
 }
 
 const PUBLICADO: Prisma.BibDocumentoWhereInput = { estadoFlujo: 'PUBLICADO', deletedAt: null };
 
 /**
  * Consulta de la Biblioteca para todos los usuarios: solo documentos publicados y sin datos de
- * curaduría (historial, motivos, quién lo cargó). Pro puede ver y descargar; Express, solo ver.
+ * curaduría (historial, motivos, quién lo cargó). Pro puede ver y descargar; en Express, el
+ * usuario común solo ve y el admin ve y descarga.
  */
 @Injectable()
 export class ConsultaBibliotecaService {
+  private readonly logger = new Logger(ConsultaBibliotecaService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly almacenamiento: AlmacenamientoBiblioteca,
@@ -127,9 +133,18 @@ export class ConsultaBibliotecaService {
     return { url, expira_en: new Date(Date.now() + minutos * 60_000).toISOString() };
   }
 
-  /** El PDF en sí, para mostrarlo sin entregar un enlace (lo usa el servidor de Express). */
-  async contenido(id: string, clave: ClaveArchivo) {
+  /**
+   * El PDF en sí, sin entregar un enlace (lo usa el servidor de Express). `descarga` lo marca
+   * para guardarse: solo quien puede descargar.
+   */
+  async contenido(id: string, clave: ClaveArchivo, descarga: boolean, quien: ConsumidorBiblioteca) {
+    if (descarga && !quien.puedeDescargar) {
+      throw new ForbiddenException('No tienes permiso para descargar documentos.');
+    }
     const archivo = await this.archivo(id, clave);
+    if (descarga && quien.tipo === 'express') {
+      this.logger.log(`Descarga desde Express: ${quien.email ?? '?'} · ${id} · ${clave}`);
+    }
     const { flujo, tamano } = await this.almacenamiento.leer(archivo.ruta);
     return { flujo, tamano, nombre: archivo.nombre, tipoMime: archivo.tipoMime };
   }

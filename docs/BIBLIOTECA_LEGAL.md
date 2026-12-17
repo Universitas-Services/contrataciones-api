@@ -1,7 +1,7 @@
 # Biblioteca Legal de Contrataciones Públicas
 
 Origen único de la Biblioteca. La curaduría se hace desde el **Admin** (roles `CURADOR` y
-`REVISOR`); la consulta, desde **GCP Pro** (ver y descargar) y **GCP Express** (solo ver).
+`REVISOR`); la consulta, desde **GCP Pro** (ver y descargar) y **GCP Express** (el usuario común solo ve; el admin de Express ve y descarga).
 
 ## Flujo
 
@@ -39,16 +39,27 @@ Curaduría (`/biblioteca-contrataciones`, JWT con rol `CURADOR` o `REVISOR`):
 
 Consulta (`/biblioteca-contrataciones/publicados`, solo documentos publicados):
 
-| Método y ruta                                                     | Pro (JWT, cualquier rol) | Express (`x-api-key`) |
-| ----------------------------------------------------------------- | ------------------------ | --------------------- |
-| `GET /publicados?tipo=&search=&etiqueta=&categoria=&page=&limit=` | Sí                       | Sí                    |
-| `GET /publicados/filtros`                                         | Sí                       | Sí                    |
-| `GET /publicados/:id`                                             | Sí                       | Sí                    |
-| `GET /publicados/:id/archivos/:clave/url?descarga=`               | Sí (ver y descargar)     | No (403)              |
-| `GET /publicados/:id/archivos/:clave/contenido`                   | Sí                       | Sí (inline)           |
+| Método y ruta                                                     | Pro (JWT, cualquier rol) | Express, usuario común | Express, admin |
+| ----------------------------------------------------------------- | ------------------------ | ---------------------- | -------------- |
+| `GET /publicados?tipo=&search=&etiqueta=&categoria=&page=&limit=` | Sí                       | Sí                     | Sí             |
+| `GET /publicados/filtros`                                         | Sí                       | Sí                     | Sí             |
+| `GET /publicados/:id`                                             | Sí                       | Sí                     | Sí             |
+| `GET /publicados/:id/archivos/:clave/url?descarga=`               | Sí (ver y descargar)     | No (403)               | No (403)       |
+| `GET /publicados/:id/archivos/:clave/contenido`                   | Sí                       | Sí (inline)            | Sí (inline)    |
+| `GET /publicados/:id/archivos/:clave/contenido?descarga=true`     | Sí                       | No (403)               | Sí             |
 
-Express inicia sesión contra otro backend, así que su **servidor** llama a este API con la
-cabecera `x-api-key: <BIBLIOTECA_CLAVE_EXPRESS>`. La clave nunca debe llegar al navegador.
+Express inicia sesión contra otro backend (Django), así que su **servidor** llama a este API con
+dos cabeceras, que nunca llegan al navegador:
+
+- `x-api-key: <BIBLIOTECA_CLAVE_EXPRESS>`: que la llamada viene del servidor de Express.
+- `x-sesion-express: <token de acceso del usuario>`: el API lo comprueba con
+  `GET {EXPRESS_API_URL}/api/me`. Admin de Express es quien tiene `is_staff` **e** `is_superuser`
+  (la misma regla que usa GCPE-FE).
+
+Si Express rechaza el token, responde 401; si no responde o falta `EXPRESS_API_URL`, 503: la
+sesión nunca se da por buena sin comprobarla. Una sesión válida se recuerda 60 segundos. El API
+no necesita la clave con la que Express firma sus tokens. Express nunca recibe enlaces: el admin
+descarga con `contenido?descarga=true` y cada descarga queda en el log con su correo.
 
 ### Usuarios de la biblioteca (`/biblioteca-contrataciones/usuarios`, solo UNIVERSITAS)
 
@@ -98,7 +109,7 @@ siempre. Cada documento despublicado trae `archivos_se_borran_el`: la fecha del 
 
 ### Variables
 
-Ver `.env.example`, sección «Biblioteca Legal». Van en el servidor del API (Render).
+Ver `.env.example`, sección «Biblioteca Legal». Van en el servidor del API (producción: Cloud Run, servicio `backend-contrataciones-pro`).
 
 | Variable                                                    | Valor                                                                                                                          |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -110,7 +121,8 @@ Ver `.env.example`, sección «Biblioteca Legal». Van en el servidor del API (R
 | `BIBLIOTECA_DIAS_OCULTOS`                                   | Días (30) o `nunca`                                                                                                            |
 | `BIBLIOTECA_MINUTOS_ENLACE`                                 | Validez de los enlaces (10)                                                                                                    |
 | `BIBLIOTECA_URL_PUBLICA_API` y `BIBLIOTECA_SECRETO_ENLACES` | Solo con `local`: con `gcs` los enlaces los firma Google                                                                       |
-| `BIBLIOTECA_CLAVE_EXPRESS`                                  | Clave de servicio del servidor de Express                                                                                      |
+| `BIBLIOTECA_CLAVE_EXPRESS`                                  | Clave de servicio del servidor de Express. Vacía: Express no tiene acceso                                                      |
+| `EXPRESS_API_URL`                                           | URL del backend de Express (Django), para comprobar la sesión de sus usuarios con `/api/me`                                    |
 
 Con `gcs`, un bucket vacío o una llave mal pegada detienen el arranque del API; si el bucket no
 existe o la cuenta no tiene permiso, el API arranca y lo dice en el log
@@ -134,9 +146,12 @@ Configuración, una vez por ambiente:
    servicio con el rol **Storage Object Admin** (`roles/storage.objectAdmin`).
 4. **Llave**: en la cuenta de servicio → Claves → Agregar clave → JSON. Si la organización lo
    bloquea (`iam.disableServiceAccountKeyCreation`), lo habilita un administrador.
-5. **Render**: `BIBLIOTECA_ALMACENAMIENTO=gcs`, `BIBLIOTECA_GCS_BUCKET` y
-   `BIBLIOTECA_GCS_CREDENCIALES` con el JSON (o su base64). Alternativa: subir la llave como
-   _Secret File_ y definir `GOOGLE_APPLICATION_CREDENTIALS=/etc/secrets/<archivo>.json`.
+5. **Servidor del API** (producción: Cloud Run → `backend-contrataciones-pro` → Editar e
+   implementar nueva revisión → Variables y secretos): `BIBLIOTECA_ALMACENAMIENTO=gcs`,
+   `BIBLIOTECA_GCS_BUCKET` y `BIBLIOTECA_GCS_CREDENCIALES` con el JSON (o su base64). En Cloud
+   Run la llave es opcional: si la cuenta de servicio del servicio tiene el rol del paso 3 sobre
+   el bucket, se deja vacía. En Render, otra opción es subir la llave como _Secret File_ y
+   definir `GOOGLE_APPLICATION_CREDENTIALS=/etc/secrets/<archivo>.json`.
 
 Con gcloud, los pasos 1 a 4:
 

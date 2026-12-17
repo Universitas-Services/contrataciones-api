@@ -3,10 +3,13 @@ import { AuthGuard } from '@nestjs/passport';
 import { createHash, timingSafeEqual } from 'crypto';
 import type { Request } from 'express';
 import type { ConsumidorBiblioteca } from './consulta.service';
+import { SesionExpress } from './sesion-express';
 
 export type RequestBiblioteca = Request & { consumidorBiblioteca?: ConsumidorBiblioteca };
 
-const CABECERA = 'x-api-key';
+const CABECERA_CLAVE = 'x-api-key';
+/** Token de acceso del usuario de Express (el de su backend Django), sin «Bearer». */
+export const CABECERA_SESION_EXPRESS = 'x-sesion-express';
 
 function iguales(a: string, b: string): boolean {
   // Se comparan los hash para que el tiempo no dependa de la longitud ni del contenido.
@@ -17,24 +20,39 @@ function iguales(a: string, b: string): boolean {
 
 /**
  * Acceso a la consulta de la Biblioteca. Entra quien tenga:
- *  - la clave de servicio de Express (cabecera `x-api-key` = BIBLIOTECA_CLAVE_EXPRESS): Express
- *    usa otro backend para el login, así que su servidor llama a este API con esa clave. Solo ve.
- *  - o un JWT de este API (usuarios de Pro y del Admin, de cualquier rol): ve y descarga.
+ *  - un JWT de este API (usuarios de Pro y del Admin, de cualquier rol): ve y descarga.
+ *  - o, desde el servidor de Express, las dos cabeceras:
+ *      `x-api-key` = BIBLIOTECA_CLAVE_EXPRESS (que la llamada viene de ese servidor) y
+ *      `x-sesion-express` = el token del usuario, que se comprueba con el backend de Express.
+ *    El usuario común solo ve; el admin de Express ve y descarga.
  */
 @Injectable()
 export class ConsultaBibliotecaGuard extends AuthGuard('jwt') {
-  canActivate(context: ExecutionContext) {
+  constructor(private readonly sesionExpress: SesionExpress) {
+    super();
+  }
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<RequestBiblioteca>();
-    const clave = req.headers[CABECERA];
+    const clave = req.headers[CABECERA_CLAVE];
     if (typeof clave === 'string' && clave.length > 0) {
       const esperada = process.env.BIBLIOTECA_CLAVE_EXPRESS;
       if (!esperada || !iguales(clave, esperada)) {
         throw new UnauthorizedException('Clave de servicio inválida.');
       }
-      req.consumidorBiblioteca = { tipo: 'express', puedeDescargar: false };
+      const token = req.headers[CABECERA_SESION_EXPRESS];
+      if (typeof token !== 'string' || token.length === 0) {
+        throw new UnauthorizedException('Falta la sesión del usuario de Express.');
+      }
+      const usuario = await this.sesionExpress.verificar(token);
+      req.consumidorBiblioteca = {
+        tipo: 'express',
+        puedeDescargar: usuario.admin,
+        email: usuario.email,
+      };
       return true;
     }
     req.consumidorBiblioteca = { tipo: 'usuario', puedeDescargar: true };
-    return super.canActivate(context);
+    return (await super.canActivate(context)) as boolean;
   }
 }
