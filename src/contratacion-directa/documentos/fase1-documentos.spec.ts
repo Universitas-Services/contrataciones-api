@@ -98,6 +98,16 @@ describe('Documentos de la Fase 1 de Contratación Directa', () => {
       expect(cond).toMatch(/EVALUACIÓN:\s*- Determinación de Razonabilidad de Precios:/);
     });
 
+    it('QA 16-12: la Opinión de la Comisión nombra también la Consulta de Precios', () => {
+      const opinion = texto(
+        'cd-opinion-comision.docx',
+        datosOpinionComision(contextoFase1('bienes')),
+      );
+      expect(opinion).toContain(
+        'modalidades competitivas (Concurso Abierto, Concurso Cerrado o Consulta de Precios)',
+      );
+    });
+
     it('el Anexo IV nombra las siglas y el órgano de adscripción solo si existe', () => {
       const ctx = contextoFase1('bienes');
       ctx.ente.siglas = 'ALCP';
