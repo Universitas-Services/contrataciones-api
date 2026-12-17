@@ -11,6 +11,7 @@ import {
   datosPuntoCuenta,
   datosRemisionComision,
   montosPresupuesto,
+  resolverClausulaDirecta,
 } from './fase1-documentos.mapper';
 import { contextoFase1 } from './fase1-documentos.fixture';
 
@@ -21,6 +22,33 @@ function parrafos(buffer: Buffer): string[] {
     (p.match(/<w:t[^>]*>([^<]*)<\/w:t>/g) ?? []).map((t) => t.replace(/<[^>]+>/g, '')).join(''),
   );
 }
+
+/**
+ * Misael 15-12: al agregar GARANTÍAS CONTRACTUALES al modelo de contrato de la Fase 1, las marcas
+ * de los bloques quedaban como píldoras. Ahora salen con su texto o se quitan si no aplican.
+ */
+describe('cláusula de garantías en el editor de la Fase 1 de CD', () => {
+  const GARANTIAS =
+    '<p>a) GARANTÍA DE FIEL CUMPLIMIENTO: Artículo 123 de la LCP, {retencion_fiel_cumplimiento_cd}.</p>' +
+    '<p>{modelo_anticipo_contrato_cd}</p><p>{modelo_garantia_laboral_cd}</p>' +
+    '<p>{modelo_poliza_responsabilidad_civil_cd}</p>';
+
+  it('con las garantías marcadas en Aspectos Generales pone su texto', () => {
+    const html = resolverClausulaDirecta(contextoFase1('obras'), GARANTIAS);
+    expect(html).toContain('retención equivalente del 10%');
+    expect(html).toContain('b) GARANTÍA DE ANTICIPO: En caso');
+    expect(html).toContain('c) GARANTÍA LABORAL:');
+    expect(html).toContain('d) PÓLIZA DE RESPONSABILIDAD CIVIL:');
+    expect(html).not.toMatch(/\{[a-z_]+\}/);
+    expect(html).not.toMatch(/data-token-id="(retencion_fiel|modelo_)/);
+  });
+
+  it('sin garantías marcadas quita los bloques', () => {
+    const html = resolverClausulaDirecta(contextoFase1('bienes'), GARANTIAS);
+    expect(html).not.toMatch(/ANTICIPO|GARANTÍA LABORAL|PÓLIZA|retención/);
+    expect(html).not.toMatch(/\{[a-z_]+\}/);
+  });
+});
 
 const DOCUMENTOS = [
   ['cd-actividades-previas.docx', datosActividadesPrevias, true],
@@ -63,6 +91,21 @@ describe('Documentos de la Fase 1 de Contratación Directa', () => {
       const pc = texto('cd-punto-cuenta.docx', datosPuntoCuenta(ctx));
       expect(pc).toContain('Designado(a) según Acta del CNE N° 1');
       expect(pc).not.toContain('según Proclamado');
+    });
+
+    it('QA 16-12: las Condiciones tienen el encabezado «EVALUACIÓN:»', () => {
+      const cond = texto('cd-condiciones.docx', datosCondiciones(contextoFase1('bienes')));
+      expect(cond).toMatch(/EVALUACIÓN:\s*- Determinación de Razonabilidad de Precios:/);
+    });
+
+    it('QA 16-12: la Opinión de la Comisión nombra también la Consulta de Precios', () => {
+      const opinion = texto(
+        'cd-opinion-comision.docx',
+        datosOpinionComision(contextoFase1('bienes')),
+      );
+      expect(opinion).toContain(
+        'modalidades competitivas (Concurso Abierto, Concurso Cerrado o Consulta de Precios)',
+      );
     });
 
     it('el Anexo IV nombra las siglas y el órgano de adscripción solo si existe', () => {

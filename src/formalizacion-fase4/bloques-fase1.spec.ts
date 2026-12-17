@@ -168,6 +168,16 @@ describe('Bloques de garantías de Contratación Directa', () => {
     expect(html).not.toContain('ANTICIPO');
   });
 
+  it('QA 16-12: las píldoras que guarda el editor (`_au_au`) también van con letra en CD', () => {
+    const pildora = (id: string) =>
+      `<span class="contract-pill" data-token-id="${id}">[${TOKENS_POR_ID.get(id)?.etiqueta}]</span>`;
+    const guardado = `<p>Artículo 123 de la LCP${pildora('modelo_anticipo_contrato_au_au')}</p>`;
+    expect(expandirBloques(guardado, { ...TODOS, directa: true })).toContain(
+      '<br>b) GARANTÍA DE ANTICIPO: En caso',
+    );
+    expect(expandirBloques(guardado, TODOS)).toContain('<br>- Garantía de Anticipo: En caso');
+  });
+
   it('en CA se conserva «- Título:»', () => {
     const html = expandirBloques('<p>{modelo_anticipo_contrato_au_au}</p>', TODOS);
     expect(html).toContain('<br>- Garantía de Anticipo: En caso');

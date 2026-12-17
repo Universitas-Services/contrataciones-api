@@ -39,6 +39,7 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { UsuarioActual } from '../common/types/usuario-actual.type';
+import { TIPOS_IMAGEN_PDF_O_WORD } from '../common/utils/tipos-archivo.util';
 
 const ROLES_LECTURA = [
   'ADMIN_ENTE',
@@ -134,7 +135,7 @@ export class DocumentosEjemploController {
       new ParseFilePipe({
         validators: [
           new MaxFileSizeValidator({ maxSize: 1024 * 1024 * 10 }), // 10MB
-          new FileTypeValidator({ fileType: /(jpg|jpeg|png|webp|pdf|docx|doc)$/ }),
+          new FileTypeValidator({ fileType: TIPOS_IMAGEN_PDF_O_WORD }),
         ],
       }),
     )
@@ -177,7 +178,7 @@ export class DocumentosEjemploController {
       new ParseFilePipe({
         validators: [
           new MaxFileSizeValidator({ maxSize: 1024 * 1024 * 10 }), // 10MB
-          new FileTypeValidator({ fileType: /(jpg|jpeg|png|webp|pdf|docx|doc)$/ }),
+          new FileTypeValidator({ fileType: TIPOS_IMAGEN_PDF_O_WORD }),
         ],
       }),
     )

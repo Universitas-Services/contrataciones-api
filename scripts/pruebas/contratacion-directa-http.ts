@@ -261,6 +261,18 @@ async function preparar(
   );
   assert.match(vista.cuerpoHtml, /data-resolved="true"/, 'resolver: las marcas quedan resueltas');
   assert.doesNotMatch(vista.cuerpoHtml, /\{desc_objeto_contratacion_cd\}/);
+  // QA 15-12: las garantías que no aplican según los Aspectos Generales no dejan píldoras.
+  const garantias = await http<{ cuerpoHtml: string }>(
+    'POST',
+    `${cd}/fase-1/modelo-contrato/resolver`,
+    {
+      cuerpoHtml:
+        '<p>a) GARANTÍA DE FIEL CUMPLIMIENTO: Art. 123 LCP, {retencion_fiel_cumplimiento_cd}.</p>' +
+        '<p>{modelo_anticipo_contrato_cd}</p><p>{modelo_poliza_responsabilidad_civil_cd}</p>',
+    },
+  );
+  assert.doesNotMatch(garantias.cuerpoHtml, /retencion_fiel|modelo_anticipo|modelo_poliza/);
+  assert.match(garantias.cuerpoHtml, /Art\. 123 LCP\.<\/p>/);
   await http('POST', `${cd}/fase-1/presupuesto`, presupuestoDirecta);
   // El presupuesto se devuelve sin IVA, con el IVA del 16 % y con el total (MM7).
   const { presupuesto, modulos: leidos } = await http<{

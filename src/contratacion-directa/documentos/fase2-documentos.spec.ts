@@ -107,6 +107,28 @@ describe('Documentos del desierto de la Fase 2 de Contratación Directa', () => 
     expect(tres).toContain('TERCERO: ORDENAR la notificación');
   });
 
+  it('OBS-103: «Dentro del lapso establecido» solo si las ofertas llegaron en el lapso', () => {
+    const ctx = contextoDirecta();
+    ctx.participantes = [invitadoFixture(1, { recepcion: { monto: 3000, fecha: '2026-11-20' } })];
+    const enLapso = texto('cd-f2-informe-desierto.docx', datosInformeDesierto(ctx, desierto(2)));
+    expect(enLapso).toContain('Dentro del lapso establecido se recibió propuesta');
+    ctx.participantes = [invitadoFixture(1, { recepcion: { monto: 3000, fecha: '2026-11-10' } })];
+    const fuera = texto('cd-f2-informe-desierto.docx', datosInformeDesierto(ctx, desierto(2)));
+    expect(fuera).not.toContain('Dentro del lapso');
+    expect(fuera).toContain('Se recibió propuesta de la(s) empresa(s) invitada(s)');
+  });
+
+  it('OBS-109: la causal 3 sin ofertas no cita las actuaciones de los participantes', () => {
+    const ctx = contextoDirecta();
+    ctx.participantes = [invitadoFixture(1, { estadoRecepcion: 'NO_RESPONDIO', recepcion: {} })];
+    const tres = texto('cd-f2-informe-desierto.docx', datosInformeDesierto(ctx, desierto(3)));
+    expect(tres).not.toContain('habiéndose recibido');
+    expect(tres).toContain(
+      'En el marco de la sustanciación del procedimiento, se determinó técnica y jurídicamente',
+    );
+    expect(tres).not.toMatch(/\{|\}/);
+  });
+
   it('el cargo del firmante no repite el ente que ya nombra', () => {
     const ente = 'Gobernación del Estado Miranda';
     expect(cargoConEnte('Gobernador del Estado Miranda', ente)).toBe(

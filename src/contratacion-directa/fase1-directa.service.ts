@@ -22,6 +22,7 @@ import {
   indicador,
   leerCriterios,
   normalizarRif,
+  rifNormalizado,
   numero,
   porcentajeCrs,
   objeto,
@@ -40,13 +41,12 @@ import { renderizarPlantillaDirecta } from './documentos/plantilla-directa';
 import { conModelosRecaudo } from './modelos-recaudo-directa';
 import { esTerminalCd, invalidarFasesPosteriores } from './avance-fases';
 import { registrarProveedorInvitado } from './proveedor-invitado';
-import { renderizarPildoras } from '../formalizacion-fase4/pildoras.util';
 import { normativasPorLinea, registrarNormativasEnte } from '../biblioteca/normativas-ente.util';
 import {
   datosActaInicio,
   datosActividadesPrevias,
   datosCondiciones,
-  valoresClausulasDirecta,
+  resolverClausulaDirecta,
   datosInvitacion,
   datosOpinionComision,
   montosDesdeSubtotal,
@@ -106,9 +106,7 @@ export class Fase1DirectaService {
     const expediente = await this.acceso.assert(expedienteId, user);
     const estado = await this.leerEstado(this.prisma, expediente);
     const ctx = await this.contextoDocumentos(this.prisma, expediente, estado);
-    return {
-      cuerpoHtml: renderizarPildoras(cuerpoHtml, valoresClausulasDirecta(ctx), 'RESOLVER'),
-    };
+    return { cuerpoHtml: resolverClausulaDirecta(ctx, cuerpoHtml) };
   }
 
   async leerEstado(db: Prisma.TransactionClient, expediente: ExpedienteDirecta) {
@@ -351,7 +349,8 @@ export class Fase1DirectaService {
           where: { id: proveedorId, enteId: expediente.enteId, deletedAt: null },
           select: { rif: true },
         });
-        if (!proveedor || normalizarRif(proveedor.rif) !== rif) {
+        // Un RIF del registro con otro formato no coincide: no es un error del RIF escrito.
+        if (!proveedor || rifNormalizado(proveedor.rif) !== rif) {
           throw new BadRequestException(
             'El proveedor seleccionado debe pertenecer al ente y corresponder al RIF',
           );

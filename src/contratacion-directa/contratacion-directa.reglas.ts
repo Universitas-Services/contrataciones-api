@@ -162,11 +162,23 @@ export function opcion<T extends string>(
   return valor;
 }
 
-export function normalizarRif(valor: string) {
-  const rif = valor.toUpperCase().replace(/[-.\s]/g, '');
-  if (!/^[VEJPGC]\d{7,10}$/.test(rif))
-    throw new BadRequestException('El RIF no tiene un formato válido');
+/**
+ * RIF como lo arma el front (QA 16-12): letra, 7 u 8 dígitos y el verificador, «J-12345678-9».
+ * Acepta guiones, puntos o espacios. Devuelve null si no tiene ese formato.
+ */
+export function rifNormalizado(valor: string | null | undefined): string | null {
+  const rif = (valor ?? '').toUpperCase().replace(/[-.\s]/g, '');
+  if (!/^[VEJPGC]\d{8,9}$/.test(rif)) return null;
   return `${rif[0]}-${rif.slice(1, -1)}-${rif.at(-1)}`;
+}
+
+export function normalizarRif(valor: string) {
+  const rif = rifNormalizado(valor);
+  if (!rif)
+    throw new BadRequestException(
+      'El RIF debe tener la letra, 7 u 8 dígitos y el dígito verificador (por ejemplo, J-12345678-9)',
+    );
+  return rif;
 }
 
 type Criterio = {

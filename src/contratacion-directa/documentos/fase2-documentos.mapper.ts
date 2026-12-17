@@ -175,8 +175,20 @@ export function datosInformeDesierto(ctx: ContextoDirecta, desierto: DesiertoFas
   const acta = datosDe(ctx, 'acta-inicio-invitacion');
   const ofertas = ctx.participantes.filter(recibida);
   const evaluados = ofertas.length ? ofertas : ctx.participantes;
+  // OBS-103: «Dentro del lapso establecido» solo si cada oferta se recibió entre el envío de la
+  // invitación y el cierre de ofertas; si no, «Se recibió propuesta…».
+  const dia = (valor: unknown) => cadena(valor).slice(0, 10);
+  const desde = dia(acta.fechaEnvioInvitacion ?? acta.fechaActa);
+  const hasta = dia(acta.fechaCierreOfertas);
+  const enLapso = (i: ContratacionDirectaInvitado) => {
+    const recibidaEl = dia(objeto(i.recepcion).fecha);
+    return !!recibidaEl && (!desde || recibidaEl >= desde) && (!hasta || recibidaEl <= hasta);
+  };
   return {
     ...comunesDesierto(ctx, desierto),
+    ofertas_en_lapso_cd: ofertas.length > 0 && ofertas.every(enLapso),
+    // OBS-109: en la Causal 3 sin ofertas no se citan «las actuaciones de los participantes».
+    hay_ofertas_recibidas_cd: ofertas.length > 0,
     fec_suscripcion_acta_cd: fecha(acta.fechaActa),
     // Sin un campo propio, la invitación se fecha con el acta, que es cuando se emite.
     fec_envio_invitacion_cd: fecha(acta.fechaEnvioInvitacion ?? acta.fechaActa),
