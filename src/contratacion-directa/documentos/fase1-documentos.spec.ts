@@ -93,6 +93,11 @@ describe('Documentos de la Fase 1 de Contratación Directa', () => {
       expect(pc).not.toContain('según Proclamado');
     });
 
+    it('QA 16-12: las Condiciones tienen el encabezado «EVALUACIÓN:»', () => {
+      const cond = texto('cd-condiciones.docx', datosCondiciones(contextoFase1('bienes')));
+      expect(cond).toMatch(/EVALUACIÓN:\s*- Determinación de Razonabilidad de Precios:/);
+    });
+
     it('el Anexo IV nombra las siglas y el órgano de adscripción solo si existe', () => {
       const ctx = contextoFase1('bienes');
       ctx.ente.siglas = 'ALCP';
