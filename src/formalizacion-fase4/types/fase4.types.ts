@@ -44,7 +44,7 @@ export interface OferenteFase4 {
   montoContratoBs: number | null;
   alcance: string | null;
   contrato: ResumenContrato | null;
-  /** Falso si no tiene adjudicación vigente o, en Directa, si su contrato ya fue generado. */
+  /** Cierto si tiene adjudicación vigente, con o sin contrato generado. */
   puedeDeclararDecaimiento?: boolean;
   /** Directa: número de los renglones (lotes) del presupuesto adjudicados en la Fase 3. */
   renglones?: number[];

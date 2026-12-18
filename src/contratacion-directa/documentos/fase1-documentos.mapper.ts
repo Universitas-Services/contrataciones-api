@@ -441,11 +441,23 @@ export function datosPuntoCuenta(ctx: ContextoFase1) {
   };
 }
 
+/** Códigos que guardaban los expedientes anteriores al 17-12; hoy el front guarda el nombre. */
+const ANEXOS_REMISION: Record<string, string> = {
+  REQUERIMIENTO: 'Requerimiento Técnico y Justificación.',
+  PUNTO_CUENTA: 'Proyecto de Punto de Cuenta y Acto Motivado.',
+  ESTUDIO_MERCADO: 'Estudio de Mercado y Análisis de Costos.',
+  CDP: 'Certificación de Disponibilidad Presupuestaria (CDP).',
+  INEXISTENCIA_ALMACEN: 'Constancia de Inexistencia en Almacén.',
+};
+
 /** Oficio de Remisión a la Comisión de Contrataciones. */
 export function datosRemisionComision(ctx: ContextoFase1) {
   const ic = datosDe(ctx, 'intervencion-comision');
   const anexos = Array.isArray(ic.anexos)
-    ? (ic.anexos as unknown[]).map((a) => String(a).trim()).filter(Boolean)
+    ? (ic.anexos as unknown[])
+        .map((a) => String(a).trim())
+        .filter(Boolean)
+        .map((a) => ANEXOS_REMISION[a] ?? a)
     : [];
   return {
     ...comunes(ctx),
