@@ -1,8 +1,21 @@
-import { IsEnum, IsNumber, IsPositive, IsString, IsOptional, IsDateString } from 'class-validator';
+import { CAUSALES_ME } from '../../modalidades-excluidas/causales';
+import {
+  IsIn,
+  IsEnum,
+  IsNumber,
+  IsPositive,
+  IsString,
+  IsOptional,
+  IsDateString,
+} from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { TipoContratacion } from '@prisma/client';
 
 export class CreateExpedienteModalidadExcluidaDto {
+  @ApiProperty({ enum: CAUSALES_ME })
+  @IsIn(CAUSALES_ME, { message: 'Seleccione una causal válida del artículo 5.' })
+  causalProcedenciaMe: string;
+
   @ApiProperty({ description: 'Objeto de la contratación' })
   @IsString()
   descripcionObjeto: string;

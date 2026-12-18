@@ -1,3 +1,4 @@
+import { exigirNoExcluido } from '../common/utils/flujo-expediente.util';
 import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { CreateOfertaPresentadaDto } from './dto/create-oferta-presentada.dto';
@@ -24,6 +25,7 @@ export class OfertaPresentadaService {
     if (!expediente) {
       throw new NotFoundException('Expediente no encontrado o no pertenece a este ente');
     }
+    exigirNoExcluido(expediente);
     if (expediente.modalidad?.modalidadSeleccion === 'ADJUDICACION_DIRECTA') {
       throw new ConflictException('Registre la recepción en la Fase 2 de Contratación Directa');
     }
@@ -252,11 +254,12 @@ export class OfertaPresentadaService {
   }
 
   private async assertFlujoOriginal(expedienteId: string) {
-    const directa = await this.prisma.expedienteContratacion.findFirst({
-      where: { id: expedienteId, modalidad: { modalidadSeleccion: 'ADJUDICACION_DIRECTA' } },
-      select: { id: true },
+    const expediente = await this.prisma.expedienteContratacion.findFirst({
+      where: { id: expedienteId },
+      select: { modalidad: { select: { modalidadSeleccion: true } } },
     });
-    if (directa)
+    exigirNoExcluido(expediente);
+    if (expediente?.modalidad?.modalidadSeleccion === 'ADJUDICACION_DIRECTA')
       throw new ConflictException('Modifique la recepción en la Fase 2 de Contratación Directa');
   }
 }

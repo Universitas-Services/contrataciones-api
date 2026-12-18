@@ -1,3 +1,4 @@
+import { exigirNoExcluido } from '../common/utils/flujo-expediente.util';
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { valorUnitarioUcau } from '../common/utils/valor-ucau.util';
 import { PrismaService } from '../database/prisma.service';
@@ -37,6 +38,7 @@ export class ContratoFormalizadoService {
       );
     }
 
+    exigirNoExcluido(adjudicacion.expediente);
     if (adjudicacion.expediente.estatusProceso !== EstatusProceso.ADJUDICADO) {
       throw new BadRequestException('El expediente no se encuentra en estado ADJUDICADO.');
     }
@@ -143,6 +145,7 @@ export class ContratoFormalizadoService {
       throw new NotFoundException('Expediente no tiene adjudicación asociada.');
     }
 
+    exigirNoExcluido(adjudicacion.expediente);
     const contratoActual = await this.prisma.contratoFormalizado.findUnique({
       where: { adjudicacionId: adjudicacion.id },
     });

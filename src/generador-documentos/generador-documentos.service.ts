@@ -1,3 +1,4 @@
+import { SIN_EXCLUIDAS } from '../common/utils/flujo-expediente.util';
 import { Injectable, NotFoundException, BadRequestException, Inject } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import type { IStorageService } from '../common/interfaces/storage-service.interface';
@@ -47,7 +48,7 @@ export class GeneradorDocumentosService {
    */
   async getDatosActaInicio(expedienteId: string) {
     const expediente = await this.prisma.expedienteContratacion.findUnique({
-      where: { id: expedienteId },
+      where: { id: expedienteId, ...SIN_EXCLUIDAS },
       include: {
         ente: true,
         comision: { include: { miembros: true } },
@@ -184,7 +185,7 @@ export class GeneradorDocumentosService {
    */
   async getDatosLlamadoParticipar(expedienteId: string) {
     const expediente = await this.prisma.expedienteContratacion.findUnique({
-      where: { id: expedienteId },
+      where: { id: expedienteId, ...SIN_EXCLUIDAS },
       include: {
         ente: true,
         fasePreparatoria: true,
@@ -261,7 +262,7 @@ export class GeneradorDocumentosService {
    */
   async getDatosActividadesPrevias(expedienteId: string) {
     const expediente = await this.prisma.expedienteContratacion.findUnique({
-      where: { id: expedienteId },
+      where: { id: expedienteId, ...SIN_EXCLUIDAS },
       include: {
         ente: true,
         unidadUsuaria: true,
@@ -491,7 +492,7 @@ export class GeneradorDocumentosService {
    */
   async getDatosPliegoCondiciones(expedienteId: string) {
     const expediente = await this.prisma.expedienteContratacion.findUnique({
-      where: { id: expedienteId },
+      where: { id: expedienteId, ...SIN_EXCLUIDAS },
       include: {
         ente: true,
         unidadUsuaria: { select: { nombreUnidadUsuaria: true } },
@@ -722,7 +723,7 @@ export class GeneradorDocumentosService {
 
     // Fase1 progress / Acta miran PliegoGenerado (además de DocumentoGenerado)
     const expediente = await this.prisma.expedienteContratacion.findUnique({
-      where: { id: expedienteId },
+      where: { id: expedienteId, ...SIN_EXCLUIDAS },
       select: { enteId: true, codigoNomenclatura: true },
     });
     if (expediente) {
@@ -792,7 +793,7 @@ export class GeneradorDocumentosService {
    */
   async getDatosRegistroAdquirentes(expedienteId: string) {
     const expediente = await this.prisma.expedienteContratacion.findUnique({
-      where: { id: expedienteId },
+      where: { id: expedienteId, ...SIN_EXCLUIDAS },
       include: {
         ente: { select: { nombre: true } },
         comision: { include: { miembros: true } },
@@ -863,7 +864,7 @@ export class GeneradorDocumentosService {
    */
   async getDatosActaRecepcionSobres(expedienteId: string) {
     const expediente = await this.prisma.expedienteContratacion.findUnique({
-      where: { id: expedienteId },
+      where: { id: expedienteId, ...SIN_EXCLUIDAS },
       include: {
         ente: true,
         comision: { include: { miembros: true } },
@@ -926,7 +927,7 @@ export class GeneradorDocumentosService {
    */
   async getDatosActaAperturaSobres(expedienteId: string) {
     const expediente = await this.prisma.expedienteContratacion.findUnique({
-      where: { id: expedienteId },
+      where: { id: expedienteId, ...SIN_EXCLUIDAS },
       include: {
         ente: true,
         comision: { include: { miembros: true } },
@@ -1219,7 +1220,7 @@ export class GeneradorDocumentosService {
    */
   async getDatosListaCotejo(expedienteId: string) {
     const expediente = await this.prisma.expedienteContratacion.findUnique({
-      where: { id: expedienteId },
+      where: { id: expedienteId, ...SIN_EXCLUIDAS },
       include: {
         ente: true,
         comision: { include: { miembros: true } },
@@ -1375,7 +1376,7 @@ export class GeneradorDocumentosService {
    */
   private async cargarGestionAdjudicacion(expedienteId: string, documento: string) {
     const expediente = await this.prisma.expedienteContratacion.findUnique({
-      where: { id: expedienteId },
+      where: { id: expedienteId, ...SIN_EXCLUIDAS },
       include: {
         ente: true,
         autoridad: true,
@@ -1485,7 +1486,7 @@ export class GeneradorDocumentosService {
    */
   async getDatosInformeDesierto1(expedienteId: string) {
     const expediente = await this.prisma.expedienteContratacion.findUnique({
-      where: { id: expedienteId },
+      where: { id: expedienteId, ...SIN_EXCLUIDAS },
       include: {
         ente: true,
         comision: { include: { miembros: true } },
@@ -1589,7 +1590,7 @@ export class GeneradorDocumentosService {
    */
   async getDatosInformeDesierto23(expedienteId: string, causalNum: 2 | 3) {
     const expediente = await this.prisma.expedienteContratacion.findUnique({
-      where: { id: expedienteId },
+      where: { id: expedienteId, ...SIN_EXCLUIDAS },
       include: {
         ente: true,
         comision: { include: { miembros: true } },
@@ -1651,7 +1652,7 @@ export class GeneradorDocumentosService {
    */
   async getDatosInformeRecomendacionSegunCaso(expedienteId: string) {
     const expediente = await this.prisma.expedienteContratacion.findUnique({
-      where: { id: expedienteId },
+      where: { id: expedienteId, ...SIN_EXCLUIDAS },
       select: {
         id: true,
         declaratoriaDesierto: true,
@@ -1675,7 +1676,7 @@ export class GeneradorDocumentosService {
 
   async generarInformeRecomendacion(expedienteId: string, userId: string) {
     const expediente = await this.prisma.expedienteContratacion.findUnique({
-      where: { id: expedienteId },
+      where: { id: expedienteId, ...SIN_EXCLUIDAS },
       select: {
         id: true,
         declaratoriaDesierto: true,
@@ -1817,7 +1818,7 @@ export class GeneradorDocumentosService {
 
   async getDatosContrato(expedienteId: string) {
     const contrato = await this.prisma.contratoFormalizado.findFirst({
-      where: { adjudicacion: { expedienteId } },
+      where: { adjudicacion: { expedienteId, expediente: SIN_EXCLUIDAS } },
       include: {
         adjudicacion: {
           include: {

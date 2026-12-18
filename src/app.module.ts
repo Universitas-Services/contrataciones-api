@@ -1,3 +1,4 @@
+import { ModalidadesExcluidasModule } from './modalidades-excluidas/modalidades-excluidas.module';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
@@ -72,6 +73,7 @@ import { Fase3DirectaModule } from './contratacion-directa/fase3.module';
     DocumentosEjemploModule,
     ComplianceModule,
     ContratacionDirectaModule,
+    ModalidadesExcluidasModule,
     Fase3DirectaModule,
     PresupuestoItemModule,
     GeneradorDocumentosModule,

@@ -1,3 +1,4 @@
+import { exigirNoExcluido } from '../common/utils/flujo-expediente.util';
 import { nombreArchivoUtf8 } from '../compliance/compliance.util';
 import { Injectable, Inject, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
@@ -33,7 +34,7 @@ export class EspecificacionesService {
   }
 
   async obtener(expedienteId: string, user: UsuarioActual) {
-    await this.acceso.assertAcceso(expedienteId, user.enteId, user.rol);
+    exigirNoExcluido(await this.acceso.assertAcceso(expedienteId, user.enteId, user.rol));
     const fase = await this.prisma.fasePreparatoria.findUnique({
       where: { expedienteId },
       include: { especificaciones: true },
@@ -54,7 +55,7 @@ export class EspecificacionesService {
    * recaudo declara tener modelo.
    */
   async subirModeloRecaudo(expedienteId: string, file: Express.Multer.File, user: UsuarioActual) {
-    await this.acceso.assertAcceso(expedienteId, user.enteId, user.rol);
+    exigirNoExcluido(await this.acceso.assertAcceso(expedienteId, user.enteId, user.rol));
     if (!file) throw new BadRequestException('No se ha enviado ningún archivo');
 
     const carpeta = `expedientes/${expedienteId}/recaudos-modelo`;
@@ -72,7 +73,7 @@ export class EspecificacionesService {
   }
 
   async subir(expedienteId: string, file: Express.Multer.File, user: UsuarioActual) {
-    await this.acceso.assertAcceso(expedienteId, user.enteId, user.rol);
+    exigirNoExcluido(await this.acceso.assertAcceso(expedienteId, user.enteId, user.rol));
     if (!file) throw new BadRequestException('No se ha enviado ningún archivo');
 
     const fase = await this.getFase(expedienteId, user.id);
@@ -110,7 +111,7 @@ export class EspecificacionesService {
   }
 
   async eliminar(expedienteId: string, user: UsuarioActual) {
-    await this.acceso.assertAcceso(expedienteId, user.enteId, user.rol);
+    exigirNoExcluido(await this.acceso.assertAcceso(expedienteId, user.enteId, user.rol));
 
     const fase = await this.prisma.fasePreparatoria.findUnique({
       where: { expedienteId },

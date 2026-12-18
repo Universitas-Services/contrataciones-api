@@ -1,0 +1,551 @@
+import { z } from 'zod';
+import type { AdjudicacionME, ContextoME, DocumentoME, ParcialME, ResultadoME } from './tipos';
+import { garantia3, ordinales3, pieAcuse3, redondear3, valor3 } from './fase3';
+
+const texto = z.string().max(50000).default('');
+const referencia = z.string().max(180).default('');
+const fecha = z.union([z.iso.date(), z.literal('')]).default('');
+const monto = z.number().min(0).max(1e12);
+const id = z.string().min(1).max(160);
+export const canales4 = [
+  'Entrega física con acuse firmado y sellado',
+  'Correo institucional con acuse de recibo',
+  'Notificación física y electrónica',
+] as const;
+export const causales4 = {
+  GARANTIAS:
+    'Falta de constitución o consignación oportuna de las garantías contractuales exigidas',
+  FIRMA:
+    'Incomparecencia o negativa injustificada a consignar los recaudos y formalizar el instrumento',
+  DESISTIMIENTO: 'Desistimiento expreso o retiro de la oferta tras la adjudicación',
+  INHABILITACION: 'Inhabilitación sobrevenida ante el SNC o suministro de información falsa',
+} as const;
+export const estados4 = {
+  PENDIENTE: 'Pendiente',
+  GENERADO: 'Instrumento generado',
+  FIRMADO: 'Firmado y en ejecución',
+  TRAMITE: 'En trámite de decaimiento',
+  CERTIFICADO: 'Incumplimiento certificado',
+  DECAIDO: 'Decaimiento',
+};
+export const nombres4 = {
+  CONTRATO: 'Contrato o convenio',
+  ORDEN_COMPRA: 'Orden de compra',
+  ORDEN_SERVICIO: 'Orden de servicio',
+};
+export const clausula4 = z.object({
+  titulo: z.string().max(500),
+  texto,
+  activa: z.boolean().default(true),
+  origen: z.enum(['MODELO', 'EXPEDIENTE', 'MODALIDAD', 'TODAS']).default('EXPEDIENTE'),
+});
+export const lote4 = z.object({
+  proveedorId: id,
+  estado: z
+    .enum(['PENDIENTE', 'GENERADO', 'FIRMADO', 'TRAMITE', 'CERTIFICADO', 'DECAIDO'])
+    .default('PENDIENTE'),
+  numero: referencia,
+  fecha,
+  clausulas: z.array(clausula4).max(250).default([]),
+  lineas: z
+    .array(z.object({ id, precio: monto, tributos: monto }))
+    .max(1000)
+    .default([]),
+  facturacion: texto,
+  penalidad: monto.nullable().default(null),
+  observaciones: texto,
+  fechaFirma: fecha,
+  firmado: z.object({ id, nombre: z.string().min(1).max(255) }).optional(),
+  certificado: z
+    .object({
+      codigo: referencia,
+      acuse: fecha,
+      canal: z.enum(canales4).default(canales4[0]),
+      fecha,
+      causal: z.enum(['', 'GARANTIAS', 'FIRMA', 'DESISTIMIENTO', 'INHABILITACION']).default(''),
+      hechos: texto,
+      instruccion: texto,
+      reporte: z.boolean().nullable().default(null),
+      justificacion: texto,
+    })
+    .prefault({}),
+  cierre: z
+    .object({
+      resolucion: referencia,
+      fecha,
+      motivo: texto,
+      accion: z.enum(['', 'ARCHIVO', 'NUEVO']).default(''),
+      oficio: referencia,
+      fechaOficio: fecha,
+      parcial: z.boolean().default(false),
+    })
+    .prefault({}),
+});
+export const esquema4 = z.object({ lotes: z.array(lote4).max(500).default([]) });
+export type Fase4Data = z.infer<typeof esquema4>;
+export type Lote4 = z.infer<typeof lote4>;
+export const final4 = (l: Lote4) => l.estado === 'FIRMADO' || l.estado === 'DECAIDO';
+export const enDecaimiento4 = (l: Lote4) =>
+  ['TRAMITE', 'CERTIFICADO', 'DECAIDO'].includes(l.estado);
+export const sellada4 = (datos: Fase4Data) => datos.lotes.some(final4);
+export const parcial4 = (datos: Fase4Data, ctx: ContextoME, proveedorId: string) =>
+  ctx.adjudicaciones.some(
+    (a) =>
+      a.proveedorId !== proveedorId &&
+      !datos.lotes.some((l) => l.proveedorId === a.proveedorId && l.estado === 'DECAIDO'),
+  );
+export function nuevoLote4(a: AdjudicacionME, ctx: ContextoME): Lote4 {
+  const tributos = a.tributos ?? 0;
+  let saldo = tributos;
+  const lineas = a.renglones.map((r, idx) => {
+    const importe =
+      idx === a.renglones.length - 1
+        ? saldo
+        : Math.min(
+            saldo,
+            redondear3((tributos * redondear3(r.precio * r.cantidad)) / (a.total - tributos)),
+          );
+    saldo = redondear3(saldo - importe);
+    return { id: r.id, precio: r.precio, tributos: importe };
+  });
+  return lote4.parse({
+    proveedorId: a.proveedorId,
+    lineas,
+    clausulas:
+      ctx.instrumento === 'CONTRATO'
+        ? ctx.clausulas.map((c) => ({
+            titulo: c.titulo,
+            texto: resolver4(c.texto, a, ctx),
+            origen: 'MODELO',
+          }))
+        : [],
+  });
+}
+
+export function resolver4(texto: string, a: AdjudicacionME, ctx: ContextoME) {
+  const proveedor = ctx.proveedores.find((p) => p.id === a.proveedorId);
+  const valores: Record<string, string | undefined> = {
+    OBJETO: ctx.objeto,
+    EXPEDIENTE: ctx.codigo,
+    ENTE: ctx.ente,
+    AUTORIDAD: ctx.autoridad,
+    PROVEEDOR: proveedor?.nombre,
+    CONTRATISTA: proveedor?.nombre,
+    RIF: proveedor?.rif,
+    REPRESENTANTE: proveedor?.representante,
+    CEDULA: a.cedula,
+    MONTO: valor3(a.total, ctx),
+    PLAZO: a.plazo,
+    PARTIDAS: a.partidas,
+    CDP: ctx.cdp,
+    RESOLUCION: ctx.resolucion,
+    FECHA_RESOLUCION: ctx.fechaResolucion,
+  };
+  return texto.replace(/\[([^\]]+)\]|\{([^{}]+)\}/g, (original: string, c1: string, c2: string) => {
+    const clave = (c1 || c2).trim().toUpperCase().replace(/_ME$/, '');
+    return Object.hasOwn(valores, clave) && valores[clave] ? valores[clave] : original;
+  });
+}
+
+export function vencimiento4(fecha: string, dias: number, ctx: ContextoME) {
+  if (!fecha || !Number.isSafeInteger(dias) || dias < 0 || dias > 3660) return '';
+  const d = new Date(fecha + 'T00:00:00Z');
+  if (Number.isNaN(d.getTime())) return '';
+  const feriados = new Set(ctx.feriados?.map((f) => f.slice(0, 10)));
+  while (dias > 0) {
+    d.setUTCDate(d.getUTCDate() + 1);
+    if (
+      ctx.condiciones?.diasHabiles !== false &&
+      (d.getUTCDay() === 0 ||
+        d.getUTCDay() === 6 ||
+        feriados.has(d.toISOString().slice(0, 10)) ||
+        feriados.has(d.toISOString().slice(5, 10)))
+    )
+      continue;
+    dias--;
+  }
+  return d.toISOString().slice(0, 10);
+}
+
+export function cuadro4(l: Lote4, a: AdjudicacionME) {
+  const cantidades = new Map(a.renglones.map((x) => [x.id, x.cantidad]));
+  const base = redondear3(
+    l.lineas.reduce((s, r) => s + redondear3((cantidades.get(r.id) ?? 0) * r.precio), 0),
+  );
+  const tributos = redondear3(l.lineas.reduce((s, r) => s + r.tributos, 0));
+  return { base, tributos, total: redondear3(base + tributos) };
+}
+
+export function revisarInstrumento4(l: Lote4, a: AdjudicacionME, ctx: ContextoME) {
+  if (
+    !l.numero.trim() ||
+    !l.fecha ||
+    l.fecha < (ctx.fechaNotificacion || ctx.fechaResolucion || '')
+  )
+    return 'Indique número y fecha del instrumento, igual o posterior a la notificación.';
+  if (ctx.instrumento === 'CONTRATO') {
+    const activas = l.clausulas.filter((c) => c.activa);
+    if (!activas.length || activas.some((c) => !c.titulo.trim() || !c.texto.trim()))
+      return 'Incluya al menos una cláusula activa y complete sus títulos y textos.';
+    if (activas.some((c) => /\[[^\]]+\]|\{[^{}]+\}/.test(c.titulo + c.texto)))
+      return 'Complete los marcadores pendientes de las cláusulas activas.';
+  } else {
+    if (!l.facturacion.trim() || l.penalidad === null)
+      return 'Indique condiciones de facturación y penalidad diaria.';
+    const importes = cuadro4(l, a);
+    if (
+      !l.lineas.length ||
+      l.lineas.length !== a.renglones.length ||
+      new Set(l.lineas.map((r) => r.id)).size !== l.lineas.length ||
+      l.lineas.some(
+        (r) =>
+          r.precio <= 0 ||
+          r.tributos !== redondear3(r.tributos) ||
+          !a.renglones.some((x) => x.id === r.id && x.precio === r.precio),
+      )
+    )
+      return 'Verifique los precios y renglones contra la adjudicación de fase 3.';
+    if (importes.total !== a.total || importes.tributos !== (a.tributos ?? 0))
+      return 'El importe y los tributos de la orden deben coincidir con la adjudicación.';
+  }
+}
+
+export function revisarCertificado4(l: Lote4, a: AdjudicacionME, ctx: ContextoME) {
+  const c = l.certificado;
+  if (!c.codigo.trim() || !c.fecha || !c.acuse || !c.causal || !c.hechos.trim())
+    return 'Complete el correlativo, las fechas, la causal y los hechos del incumplimiento.';
+  if (c.acuse < (ctx.fechaNotificacion || '') || c.fecha < c.acuse)
+    return 'Respete el orden de notificación, acuse y certificación.';
+  if (
+    c.causal === 'GARANTIAS' &&
+    !garantia3(ctx, l.proveedorId).some((x) => !/mantenimiento/i.test(x))
+  )
+    return 'Al proveedor no se le exigen garantías contractuales.';
+  if (c.causal === 'GARANTIAS' || c.causal === 'FIRMA') {
+    const dias =
+      c.causal === 'FIRMA'
+        ? (ctx.condiciones?.diasFirma ?? 8)
+        : (ctx.condiciones?.diasGarantias ?? 5);
+    const vencimiento = vencimiento4(c.acuse, dias, ctx);
+    if (!vencimiento || c.fecha <= vencimiento)
+      return (
+        'La fecha de certificación debe ser posterior al vencimiento del plazo (' +
+        vencimiento +
+        ').'
+      );
+  }
+  if (a.garantiaMantenimiento && !c.instruccion.trim())
+    return 'Indique qué procede sobre la garantía de mantenimiento.';
+  if (c.reporte === null || (!c.reporte && !c.justificacion.trim()))
+    return 'Decida si procede el reporte al SNC y justifique su omisión cuando corresponda.';
+}
+export function revisarCierre4(l: Lote4) {
+  const r = l.cierre;
+  if (
+    !r.resolucion.trim() ||
+    !r.fecha ||
+    !r.motivo.trim() ||
+    !r.accion ||
+    !r.oficio.trim() ||
+    !r.fechaOficio
+  )
+    return 'Complete la resolución motivada, la disposición y el oficio de cierre.';
+  if (r.fecha < l.certificado.fecha || r.fechaOficio < r.fecha)
+    return 'Respete el orden de certificación, resolución y notificación.';
+}
+function revisarLote4(l: Lote4, a: AdjudicacionME, ctx: ContextoME) {
+  if (l.estado === 'PENDIENTE' || l.estado === 'TRAMITE') return;
+  if (enDecaimiento4(l))
+    return (
+      revisarCertificado4(l, a, ctx) || (l.estado === 'DECAIDO' ? revisarCierre4(l) : undefined)
+    );
+  return (
+    revisarInstrumento4(l, a, ctx) ||
+    (l.estado === 'FIRMADO' && (!l.fechaFirma || l.fechaFirma < l.fecha)
+      ? 'Indique la fecha de firma, igual o posterior a la emisión.'
+      : undefined)
+  );
+}
+
+// Las firmas y los decaimientos se sellan por lote. La comparación se hace con los datos ya normalizados por Zod.
+export function validarCambio4(
+  prev: Fase4Data,
+  next: Fase4Data,
+  ctx: ContextoME,
+): string | undefined {
+  if (new Set(next.lotes.map((l) => l.proveedorId)).size !== next.lotes.length)
+    return 'Hay lotes duplicados.';
+  const numeros = new Set<string>();
+  for (const antes of prev.lotes) {
+    const ahora = next.lotes.find((x) => x.proveedorId === antes.proveedorId);
+    if (final4(antes) && JSON.stringify(antes) !== JSON.stringify(ahora))
+      return 'Un lote firmado o decaído es de solo lectura.';
+    if (
+      antes.estado === 'CERTIFICADO' &&
+      ctx.adjudicaciones.some((a) => a.proveedorId === antes.proveedorId) &&
+      (!ahora ||
+        !['CERTIFICADO', 'DECAIDO'].includes(ahora.estado) ||
+        JSON.stringify(ahora.certificado) !== JSON.stringify(antes.certificado))
+    )
+      return 'La certificación emitida no se puede revertir.';
+  }
+  for (const l of next.lotes) {
+    const a = ctx.adjudicaciones.find((x) => l.proveedorId === x.proveedorId);
+    if (!a) return 'Solo se formalizan los lotes adjudicados.';
+    const error = revisarLote4(l, a, ctx);
+    if (error) return error;
+    if (l.estado === 'GENERADO' || l.estado === 'FIRMADO') {
+      const numero = l.numero.trim().toUpperCase();
+      if (numeros.has(numero)) return 'No repita el número del instrumento.';
+      numeros.add(numero);
+    }
+    const antes = prev.lotes.find((x) => x.proveedorId === l.proveedorId);
+    if (antes && final4(antes)) continue;
+    if (l.estado === 'FIRMADO') {
+      if (antes?.estado !== 'GENERADO') return 'Genere el instrumento antes de registrar su firma.';
+      const contenido = (x: Lote4) =>
+        JSON.stringify([
+          x.numero,
+          x.fecha,
+          x.clausulas,
+          x.lineas,
+          x.facturacion,
+          x.penalidad,
+          x.observaciones,
+        ]);
+      if (contenido(antes) !== contenido(l))
+        return 'El instrumento cambió. Genérelo de nuevo antes de firmar.';
+    }
+    if (l.estado === 'DECAIDO' && antes?.estado !== 'CERTIFICADO')
+      return 'Emita la certificación de incumplimiento antes de resolver el decaimiento.';
+    if (l.estado === 'DECAIDO') {
+      if (l.cierre.parcial !== parcial4(next, ctx, l.proveedorId))
+        return 'Verifique si corresponde el cierre del lote o del expediente completo.';
+      if (
+        next.lotes.filter(
+          (x) =>
+            x.estado === 'DECAIDO' &&
+            !prev.lotes.some((y) => y.proveedorId === x.proveedorId && y.estado === 'DECAIDO'),
+        ).length > 1
+      )
+        return 'Confirme cada decaimiento por separado.';
+    }
+  }
+}
+
+export function ordinales4(l: Lote4, a: AdjudicacionME, ctx: ContextoME) {
+  const c = l.certificado,
+    r = l.cierre;
+  return ordinales3([
+    r.parcial
+      ? 'Declarar el decaimiento parcial del lote adjudicado sin afectar los demás instrumentos.'
+      : 'Declarar el decaimiento y la terminación del procedimiento sin readjudicación.',
+    'Liberar ' +
+      valor3(a.total, ctx) +
+      ' del CDP ' +
+      ctx.cdp +
+      '. ' +
+      (r.accion === 'NUEVO'
+        ? 'Instruir el inicio de otro procedimiento de contratación.'
+        : r.parcial
+          ? 'Archivar el lote afectado.'
+          : 'Archivar el expediente.'),
+    a.garantiaMantenimiento
+      ? 'Garantía de mantenimiento ' + a.garantiaMantenimiento + ' · ' + c.instruccion
+      : '',
+    c.reporte ? 'Remitir el expediente al SNC para el trámite sancionatorio.' : '',
+    'Notificar al adjudicatario y remitir copia a Auditoría Interna.',
+  ]);
+}
+
+function documentos4(l: Lote4, a: AdjudicacionME, ctx: ContextoME, indice: number): DocumentoME[] {
+  const p = ctx.proveedores.find((p) => p.id === l.proveedorId);
+  if (!p || l.estado === 'PENDIENTE' || l.estado === 'TRAMITE') return [];
+  const proveedor = p.nombre + ' (' + p.rif + ')';
+  const asunto = [
+    proveedor,
+    'Representación · ' + (p.representante || p.nombre) + ' · C.I. ' + (a.cedula || ''),
+    'Resolución de adjudicación ' +
+      ctx.resolucion +
+      ' del ' +
+      ctx.fechaResolucion +
+      ' · CDP ' +
+      ctx.cdp,
+    'Monto adjudicado ' +
+      valor3(a.total, ctx) +
+      ' · Plazo ' +
+      a.plazo +
+      ' · Partidas ' +
+      a.partidas,
+  ];
+  const codigo = (tipo: string) => 'me-' + tipo + '-' + (indice + 1);
+  if (enDecaimiento4(l)) {
+    const c = l.certificado,
+      r = l.cierre;
+    const docs: DocumentoME[] = [
+      {
+        clave: codigo('42'),
+        titulo: '4.2 Certificación administrativa de incumplimiento · ' + p.nombre,
+        secciones: [
+          {
+            titulo: c.codigo + ' · ' + c.fecha,
+            lineas: [...asunto, 'Acuse de ' + a.notificacion + ' · ' + c.acuse + ' · ' + c.canal],
+          },
+          {
+            titulo: 'Incumplimiento certificado',
+            lineas: [
+              c.causal && causales4[c.causal],
+              c.hechos,
+              c.instruccion,
+              c.reporte
+                ? 'Procede reporte al SNC.'
+                : 'No procede reporte al SNC. ' + c.justificacion,
+            ].filter(Boolean),
+          },
+        ],
+      },
+    ];
+    if (l.estado === 'DECAIDO')
+      docs.push(
+        {
+          clave: codigo('43'),
+          titulo:
+            '4.3 Resolución de decaimiento ' +
+            (r.parcial ? 'parcial' : 'y terminación') +
+            ' · ' +
+            p.nombre,
+          secciones: [
+            {
+              titulo: r.resolucion + ' · ' + r.fecha,
+              lineas: [
+                ...asunto,
+                'Vista la certificación ' + c.codigo + ' del ' + c.fecha,
+                r.motivo,
+              ],
+            },
+            { titulo: 'Resuelve', lineas: ordinales4(l, a, ctx) },
+            { titulo: 'Máxima autoridad', lineas: [ctx.autoridad] },
+          ],
+        },
+        {
+          clave: codigo('44'),
+          titulo: '4.4 Notificación de decaimiento · ' + p.nombre,
+          secciones: [
+            {
+              titulo: r.oficio + ' · ' + r.fechaOficio,
+              lineas: [
+                ...asunto,
+                'Se le notifica el decaimiento de su adjudicación por incumplimiento de formalización mediante Resolución N.º ' +
+                  r.resolucion +
+                  ' de ' +
+                  r.fecha +
+                  '. Se acompaña copia íntegra.',
+                r.motivo,
+              ],
+            },
+            { titulo: 'Acuse de recibo', lineas: pieAcuse3 },
+          ],
+        },
+      );
+    return docs;
+  }
+  const contrato = ctx.instrumento === 'CONTRATO';
+  const cabecera = { titulo: l.numero + ' · ' + l.fecha, lineas: asunto };
+  const detalle = {
+    titulo: 'Renglones adjudicados',
+    lineas: a.renglones.map((x) => {
+      const r = ctx.renglones.find((y) => y.id === x.id);
+      const tributo = l.lineas.find((y) => y.id === x.id)?.tributos ?? 0;
+      return (
+        (r?.descripcion || x.id) +
+        ' · ' +
+        x.cantidad +
+        ' ' +
+        (r?.unidad || '') +
+        ' × ' +
+        valor3(x.precio, ctx) +
+        (contrato
+          ? ''
+          : ' + tributos ' +
+            valor3(tributo, ctx) +
+            ' = ' +
+            valor3(redondear3(x.cantidad * x.precio) + tributo, ctx))
+      );
+    }),
+  };
+  const firmas = {
+    titulo: 'Suscripción',
+    lineas: [
+      l.estado === 'FIRMADO'
+        ? 'Firma registrada el ' + l.fechaFirma
+        : 'Fecha _____________________',
+      'Por el ente _____________________     Por el contratista _____________________',
+    ],
+  };
+  if (contrato)
+    return [
+      {
+        clave: codigo('41a'),
+        titulo: '4.1A Contrato definitivo o convenio · ' + p.nombre,
+        secciones: [
+          cabecera,
+          detalle,
+          ...l.clausulas
+            .filter((c) => c.activa)
+            .map((c, k) => ({ titulo: k + 1 + '. ' + c.titulo, lineas: c.texto.split('\n') })),
+          firmas,
+        ],
+      },
+    ];
+  return [
+    {
+      clave: codigo('41b'),
+      titulo: '4.1B ' + nombres4[ctx.instrumento] + ' · Modelo referencial · ' + p.nombre,
+      secciones: [
+        cabecera,
+        detalle,
+        {
+          titulo: 'Guía para el registro en el sistema contable del ente',
+          lineas: [
+            'Importe total ' + valor3(a.total, ctx) + ' · Tributos ' + valor3(a.tributos ?? 0, ctx),
+            'Facturación · ' + l.facturacion,
+            'Penalidad diaria por retraso · ' + valor3(l.penalidad ?? 0, ctx),
+            l.observaciones,
+          ].filter(Boolean),
+        },
+        firmas,
+      ],
+    },
+  ];
+}
+export function evaluar4(datos: Fase4Data, ctx: ContextoME): ResultadoME {
+  const errores: string[] = [],
+    documentos: DocumentoME[] = [];
+  if (!ctx.adjudicaciones.length) errores.push('Complete la adjudicación de fase 3.');
+  const error = validarCambio4(datos, datos, ctx);
+  if (error) return { errores: [error], documentos };
+  ctx.adjudicaciones.forEach((a, indice) => {
+    const l = datos.lotes.find((x) => x.proveedorId === a.proveedorId);
+    if (!l || !final4(l))
+      errores.push(
+        'Falta formalizar o cerrar el lote de ' +
+          (ctx.proveedores.find((p) => p.id === a.proveedorId)?.nombre || a.proveedorId) +
+          '.',
+      );
+    if (l) documentos.push(...documentos4(l, a, ctx, indice));
+  });
+  return {
+    errores,
+    documentos,
+    firmado: datos.lotes.some((l) => l.estado === 'FIRMADO'),
+    decaimiento: !errores.length && datos.lotes.every((l) => l.estado === 'DECAIDO'),
+  };
+}
+
+export function resumen4(datos: Fase4Data, ctx: ContextoME): ParcialME {
+  return {
+    adjudicaciones: ctx.adjudicaciones.filter((a) =>
+      datos.lotes.some((l) => l.proveedorId === a.proveedorId && l.estado === 'FIRMADO'),
+    ),
+  };
+}

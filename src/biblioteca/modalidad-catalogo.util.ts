@@ -18,6 +18,7 @@ export const MODALIDADES_CATALOGO = [
 export const MODALIDADES_CATALOGO_HABILITADAS: readonly ModalidadCatalogoContratacion[] = [
   'CONCURSO_ABIERTO',
   'CONTRATACION_DIRECTA',
+  'MODALIDADES_EXCLUIDAS',
 ];
 
 const NOMBRES: Record<string, string> = {

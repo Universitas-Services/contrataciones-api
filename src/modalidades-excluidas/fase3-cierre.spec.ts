@@ -1,0 +1,202 @@
+import type { ContextoME } from './tipos';
+import { esquema3, evaluar3, oficio3, remanentes3, resumen3 } from './fase3';
+import { ejemplo3 } from './fase3.fixture';
+import {
+  ejemplo4,
+  ejemplo4Generado,
+  ejemplo4Certificado,
+  ejemplo4Decaimiento,
+} from './fase4.fixture';
+import { esquema4, evaluar4, sellada4, validarCambio4, vencimiento4 } from './fase4';
+
+function base(n = 1): ContextoME {
+  const proveedores = Array.from({ length: n }, (_, k) => ({
+    id: 'p' + k,
+    nombre: 'Proveedor ' + k,
+    rif: 'J-12345678-' + k,
+    tipo: 'PRIVADO' as const,
+  }));
+  return {
+    expedienteId: 'e',
+    enteId: 'ente',
+    codigo: 'ME',
+    objeto: 'Servicio',
+    causal: 'ART5_SERVICIOS_PROFESIONALES',
+    tipo: 'SERVICIOS',
+    montoEstimadoBs: 100,
+    valorUcauBase: 10,
+    valorUcau: 10,
+    ente: 'Ente',
+    autoridad: 'Firma',
+    unidad: 'Compras',
+    fechas: {},
+    instrumento: 'CONTRATO',
+    recaudos: [],
+    criterios: [],
+    rnc: false,
+    garantias: [],
+    clausulas: [],
+    adjudicaciones: [],
+    fechaInforme: '2026-12-17',
+    proveedores,
+    ofertas: proveedores.map((p) => ({
+      proveedorId: p.id,
+      monto: 100,
+      tributos: 16,
+      total: 116,
+      plazo: 15,
+      vigencia: 30,
+      apto: true,
+    })),
+    renglones: [{ id: 'r', cantidad: 2, precio: 50, unidad: 'Unidad', descripcion: 'Servicio' }],
+  };
+}
+function parcial(n: number) {
+  const ctx = base(n);
+  const d = ejemplo3(ctx);
+  d.caracter = 'PARCIAL';
+  d.decisiones = ctx.proveedores.map((p) => ({
+    ...d.decisiones[0],
+    proveedorId: p.id,
+    alcance: 'Una unidad',
+    renglones: [{ id: 'r', cantidad: 1, precio: 50 }],
+    tributos: 8,
+  }));
+  d.informe.motivoSin = 'Solo se necesita una unidad.';
+  return { ctx, d };
+}
+function formalizar(n = 1) {
+  const { ctx, d } = parcial(n);
+  return { ...ctx, ...resumen3(d, ctx) };
+}
+describe('Adjudicación directa de modalidades excluidas', () => {
+  it('permite abrir borradores y rechaza cantidades y fechas inválidas', () => {
+    const ctx = base();
+    expect(evaluar3(esquema3.parse({}), ctx).errores).not.toHaveLength(0);
+    const d = ejemplo3(ctx);
+    d.decisiones[0].renglones[0].cantidad = -1;
+    d.informe.fecha = '2026-02-29';
+    expect(esquema3.safeParse(d).success).toBe(false);
+  });
+  it('acepta adjudicar toda la contratación a un único proveedor apto', () => {
+    const ctx = base(2),
+      d = ejemplo3(ctx);
+    expect(evaluar3(d, ctx).errores).toEqual([]);
+    expect(evaluar3(d, ctx).documentos.map((doc) => doc.clave)).toEqual([
+      'me-31',
+      'me-32',
+      'me-33-1',
+    ]);
+    ctx.ofertas[0].apto = false;
+    expect(evaluar3(d, ctx).documentos).toEqual([]);
+  });
+  it('impide repartir un total y rechaza las cantidades incompletas', () => {
+    const { ctx, d } = parcial(2);
+    d.caracter = 'TOTAL';
+    expect(evaluar3(d, ctx).errores.join()).toMatch(/único/);
+    d.decisiones.pop();
+    expect(evaluar3(d, ctx).errores.join()).toMatch(/todas/);
+  });
+  it('permite adjudicación parcial con una sola oferta y exige motivar los saldos', () => {
+    const { ctx, d } = parcial(1);
+    expect(remanentes3(d, ctx)[0].cantidad).toBe(1);
+    expect(evaluar3(d, ctx).errores).toEqual([]);
+    d.informe.motivoSin = '';
+    expect(evaluar3(d, ctx).errores.join()).toMatch(/pendientes/);
+  });
+  it('no duplica cantidades al repartir renglones entre adjudicatarios', () => {
+    const { ctx, d } = parcial(2);
+    expect(oficio3(d, 'p0')).toBe('NOT-001-01');
+    expect(oficio3(d, 'p1')).toBe('NOT-001-02');
+    expect(evaluar3(d, ctx).documentos).toHaveLength(4);
+    d.decisiones[1].renglones[0].cantidad = 1.1;
+    expect(evaluar3(d, ctx).errores.join()).toMatch(/enteras/);
+    d.decisiones[1].renglones[0].cantidad = 2;
+    expect(evaluar3(d, ctx).errores.join()).toMatch(/encima/);
+  });
+  it('exige cobertura presupuestaria y respeta el orden del informe, APN y resolución', () => {
+    const ctx = base(),
+      d = ejemplo3(ctx);
+    d.informe.monto = 115.99;
+    expect(evaluar3(d, ctx).errores.join()).toMatch(/CDP/);
+    d.informe.monto = 116;
+    d.informe.fecha = '2026-12-16';
+    expect(evaluar3(d, ctx).errores.join()).toMatch(/fecha/);
+    d.informe.fecha = '2026-12-17';
+    ctx.causal = 'ART5_SEGURIDAD_DEFENSA_INTELIGENCIA';
+    d.resolucion.estadoApn = 'PENDIENTE';
+    expect(evaluar3(d, ctx).errores.join()).toMatch(/APN/);
+    expect(evaluar3(d, ctx).documentos).toHaveLength(1);
+    d.resolucion.estadoApn = 'OTORGADA';
+    d.decisiones[0].notificado = false;
+    expect(evaluar3(d, ctx).documentos).toHaveLength(2);
+  });
+});
+describe('Formalización por lote de modalidades excluidas', () => {
+  it('exige generar el instrumento antes de firmar y mantiene inmóvil lo firmado', () => {
+    const ctx = formalizar(),
+      inicial = esquema4.parse({}),
+      generado = ejemplo4Generado(ctx),
+      firmado = ejemplo4(ctx);
+    expect(validarCambio4(inicial, firmado, ctx)).toMatch(/Genere/);
+    expect(validarCambio4(inicial, generado, ctx)).toBeUndefined();
+    expect(validarCambio4(generado, firmado, ctx)).toBeUndefined();
+    expect(sellada4(firmado)).toBe(true);
+    expect(validarCambio4(firmado, inicial, ctx)).toMatch(/solo lectura/);
+    firmado.lotes[0].numero = 'OTRO';
+    expect(validarCambio4(generado, firmado, ctx)).toMatch(/cambió/);
+  });
+  it('rechaza marcadores incompletos o contratos sin cláusulas activas', () => {
+    const ctx = formalizar(),
+      datos = ejemplo4Generado(ctx);
+    datos.lotes[0].clausulas[0].texto = '[PENDIENTE]';
+    expect(evaluar4(datos, ctx).errores.join()).toMatch(/marcadores/);
+    datos.lotes[0].clausulas[0].activa = false;
+    expect(evaluar4(datos, ctx).errores.join()).toMatch(/cláusula/);
+  });
+  it.each(['ORDEN_COMPRA', 'ORDEN_SERVICIO'] as const)(
+    'verifica renglones y tributos en %s',
+    (instrumento) => {
+      const ctx = { ...formalizar(), instrumento };
+      const datos = ejemplo4(ctx);
+      expect(evaluar4(datos, ctx).errores).toEqual([]);
+      expect(evaluar4(datos, ctx).documentos[0].clave).toBe('me-41b-1');
+      datos.lotes[0].lineas[0].tributos += 0.01;
+      expect(evaluar4(datos, ctx).errores.join()).toMatch(/coincidir/);
+    },
+  );
+  it('respeta fines de semana, feriados anuales y días no laborables del ente', () => {
+    const ctx = { ...formalizar(), feriados: ['12-24', '12-25', '2026-12-28'] };
+    expect(vencimiento4('2026-12-23', 1, ctx)).toBe('2026-12-29');
+    const datos = ejemplo4Certificado(ctx);
+    datos.lotes[0].certificado.causal = 'GARANTIAS';
+    expect(evaluar4(datos, ctx).errores.join()).toMatch(/no se le exigen/);
+    ctx.garantias = ['Fiel cumplimiento (20 %)'];
+    expect(evaluar4(datos, ctx).errores.join()).toMatch(/posterior/);
+  });
+  it('certifica, resuelve y cierra por decaimiento sin readjudicar', () => {
+    const ctx = formalizar(),
+      cert = ejemplo4Certificado(ctx),
+      decae = ejemplo4Decaimiento(ctx);
+    expect(validarCambio4(esquema4.parse({}), decae, ctx)).toMatch(/certificación/);
+    expect(validarCambio4(cert, decae, ctx)).toBeUndefined();
+    const resultado = evaluar4(decae, ctx);
+    expect(resultado.decaimiento).toBe(true);
+    expect(resultado.documentos.map((d) => d.clave)).toEqual(['me-42-1', 'me-43-1', 'me-44-1']);
+  });
+  it('mantiene activo el otro lote cuando el primero decae y permite el cierre mixto', () => {
+    const ctx = formalizar(2),
+      cert = ejemplo4Certificado(ctx),
+      decae = ejemplo4Decaimiento(ctx);
+    cert.lotes.pop();
+    decae.lotes.pop();
+    expect(validarCambio4(cert, decae, ctx)).toBeUndefined();
+    expect(evaluar4(decae, ctx).decaimiento).toBe(false);
+    expect(sellada4(decae)).toBe(true);
+    const parcial = { lotes: [...decae.lotes, ejemplo4Generado(ctx).lotes[1]] };
+    expect(validarCambio4(decae, parcial, ctx)).toBeUndefined();
+    const mixto = { lotes: [...decae.lotes, ejemplo4(ctx).lotes[1]] };
+    expect(validarCambio4(parcial, mixto, ctx)).toBeUndefined();
+    expect(evaluar4(mixto, ctx)).toMatchObject({ errores: [], decaimiento: false, firmado: true });
+  });
+});

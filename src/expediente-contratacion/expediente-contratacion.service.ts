@@ -1,4 +1,10 @@
 import {
+  avanceMe,
+  comprobarFichaME,
+  revisarDesdeFichaME,
+  validarFechasME,
+} from '../modalidades-excluidas/ficha';
+import {
   Injectable,
   BadRequestException,
   ConflictException,
@@ -21,7 +27,7 @@ import { GenerarCronogramaCPDto } from './dto/generar-cronograma-cp.dto';
 import { GenerarCronogramaCDDto } from './dto/generar-cronograma-cd.dto';
 import { GenerarCronogramaMEDto } from './dto/generar-cronograma-me.dto';
 import { leerHitosDirecta, UpdateCronogramaExpedienteDto } from './dto/update-cronograma.dto';
-import { EstatusProceso, RolUsuario, Prisma } from '@prisma/client';
+import { EstatusProceso, RolUsuario, Prisma, type CronogramaExpediente } from '@prisma/client';
 import { BusinessDaysUtil } from '../common/utils/business-days.util';
 import { CronogramaEnteService } from '../cronograma-ente/cronograma-ente.service';
 import { calcularActoUnico, validarActoUnico } from './cronograma-acto-unico.util';
@@ -213,8 +219,44 @@ export class ExpedienteContratacionService {
       throw new BadRequestException('No se puede editar un expediente anulado');
 
     const esDirecta = expediente.modalidad?.modalidadSeleccion === 'ADJUDICACION_DIRECTA';
+    const esME = expediente.modalidad?.modalidadSeleccion === 'MODALIDADES_EXCLUIDAS';
+    if (
+      !esME &&
+      (dto.causalProcedenciaMe !== undefined || dto.modalidadSeleccion === 'MODALIDADES_EXCLUIDAS')
+    )
+      throw new BadRequestException(
+        'Registre un expediente de Modalidades Excluidas para seleccionar esta causal.',
+      );
+    if (
+      esME &&
+      (dto.comisionId ||
+        (dto.modalidadSeleccion !== undefined &&
+          dto.modalidadSeleccion !== 'MODALIDADES_EXCLUIDAS'))
+    )
+      throw new BadRequestException(
+        'Modalidades Excluidas se tramita sin comisión y conserva la modalidad inicial.',
+      );
+
     try {
       return await this.prisma.$transaction(async (tx) => {
+        if (esME) {
+          await comprobarFichaME(tx, id);
+          if (
+            dto.autoridadId &&
+            !(await tx.maximaAutoridad.findFirst({
+              where: { id: dto.autoridadId, enteId, deletedAt: null },
+            }))
+          )
+            throw new ConflictException('Autoridad no disponible en este ente');
+          if (
+            dto.unidadUsuariaId &&
+            !(await tx.unidadUsuaria.findFirst({
+              where: { id: dto.unidadUsuariaId, enteId, deletedAt: null },
+            }))
+          )
+            throw new ConflictException('Unidad usuaria no disponible en este ente');
+        }
+
         if (esDirecta) {
           await tx.$queryRaw`SELECT "id_expediente_au_au" FROM "tb_expediente_contratacion"
             WHERE "id_expediente_au_au" = ${id} FOR UPDATE`;
@@ -272,6 +314,8 @@ export class ExpedienteContratacionService {
 
         // --- 2. DATOS DEL EXPEDIENTE (Básicos + Actores) ---
         const dataExpediente: Prisma.ExpedienteContratacionUncheckedUpdateInput = {};
+        if (esME && dto.causalProcedenciaMe)
+          dataExpediente.causalProcedenciaMe = dto.causalProcedenciaMe;
         if (dto.descripcionObjeto !== undefined)
           dataExpediente.descripcionObjeto = dto.descripcionObjeto;
         if (dto.codigoNomenclatura !== undefined)
@@ -311,7 +355,7 @@ export class ExpedienteContratacionService {
           dto.tipoContratacion !== expediente.modalidad?.tipoContratacion;
         const triggerCronograma = cambioLlamado || cambioTipo;
 
-        if (triggerCronograma && modalidadInfo) {
+        if (!esME && triggerCronograma && modalidadInfo) {
           const baseDate = dto.fechaLlamadoParticipar
             ? dto.fechaLlamadoParticipar
             : expediente.cronograma?.fechaLlamadoParticipar
@@ -370,6 +414,7 @@ export class ExpedienteContratacionService {
           (expediente.modalidad && this.cambio(expediente.modalidad, dataModalidad))
         ) {
           await marcarDesactualizados(tx, id);
+          if (esME) await revisarDesdeFichaME(tx, id, userId);
           if (esDirecta) documentosDesactualizados = await desactualizarDocumentosDirecta(tx, id);
         } else if (this.cambioCronograma(expediente.cronograma, resultCronograma)) {
           await marcarDesactualizados(tx, id, DOCUMENTOS_DEL_CRONOGRAMA);
@@ -440,6 +485,7 @@ export class ExpedienteContratacionService {
           where,
           include: {
             modalidad: true,
+            flujoMe: avanceMe,
             comision: true,
             unidadUsuaria: true,
             autoridad: true,
@@ -493,6 +539,7 @@ export class ExpedienteContratacionService {
       where: { id },
       include: {
         modalidad: true,
+        flujoMe: avanceMe,
         comision: { include: { miembros: true } },
         unidadUsuaria: true,
         autoridad: true,
@@ -514,19 +561,24 @@ export class ExpedienteContratacionService {
   async remove(id: string, userId: string, enteId: string) {
     const expediente = await this.prisma.expedienteContratacion.findUnique({
       where: { id },
+      include: { modalidad: true },
     });
 
     if (!expediente) throw new NotFoundException('Expediente no encontrado');
     if (expediente.enteId !== enteId) throw new BadRequestException('Sin permisos');
 
     try {
-      const result = await this.prisma.expedienteContratacion.update({
-        where: { id },
-        data: {
-          estatusProceso: 'ANULADO',
-          deletedAt: new Date(),
-          updatedBy: userId,
-        },
+      const result = await this.prisma.$transaction(async (tx) => {
+        if (expediente.modalidad?.modalidadSeleccion === 'MODALIDADES_EXCLUIDAS')
+          await comprobarFichaME(tx, id);
+        return tx.expedienteContratacion.update({
+          where: { id },
+          data: {
+            estatusProceso: 'ANULADO',
+            deletedAt: new Date(),
+            updatedBy: userId,
+          },
+        });
       });
 
       return {
@@ -534,6 +586,7 @@ export class ExpedienteContratacionService {
         data: result,
       };
     } catch (e: unknown) {
+      if (e instanceof ConflictException) throw e;
       throw new InternalServerErrorException(
         'Error al anular expediente: ' + (e instanceof Error ? e.message : String(e)),
       );
@@ -641,6 +694,10 @@ export class ExpedienteContratacionService {
     if (!expediente) throw new NotFoundException('Expediente no encontrado');
     if (rol !== 'UNIVERSITAS' && expediente.enteId !== enteId)
       throw new BadRequestException('No tiene permisos para modificar este expediente');
+    if (expediente.modalidad?.modalidadSeleccion === 'MODALIDADES_EXCLUIDAS')
+      throw new ConflictException(
+        'Registre el procedimiento fallido en la fase 2 de Modalidades Excluidas.',
+      );
     if (expediente.modalidad?.modalidadSeleccion === 'ADJUDICACION_DIRECTA') {
       throw new ConflictException(
         'Use la declaratoria irreversible de la Fase 2 de Contratación Directa',
@@ -747,7 +804,11 @@ export class ExpedienteContratacionService {
     // Validación cronológica básica (ej. Llamado <= Acto Recepción)
     const fechaLlamado = new Date(dto.fechaLlamadoParticipar);
     const fechaActo = new Date(dto.fechaActoRecepcionAperturaSobres);
-    const diffDias = BusinessDaysUtil.getBusinessDaysDifference(fechaLlamado, fechaActo, diasEnte);
+    const esME = expediente.modalidad?.modalidadSeleccion === 'MODALIDADES_EXCLUIDAS';
+    if (esME) validarFechasME(dto, diasEnte);
+    const diffDias = esME
+      ? 0
+      : BusinessDaysUtil.getBusinessDaysDifference(fechaLlamado, fechaActo, diasEnte);
 
     const tipo = expediente.modalidad?.tipoContratacion;
     const esDirecta = expediente.modalidad?.modalidadSeleccion === 'ADJUDICACION_DIRECTA';
@@ -774,21 +835,22 @@ export class ExpedienteContratacionService {
       }
     }
     // Los mínimos de días hábiles son del Concurso Abierto: la Contratación Directa no los tiene.
-    if (!esDirecta && tipo === 'BIENES' && diffDias < 7)
+    if (!esME && !esDirecta && tipo === 'BIENES' && diffDias < 7)
       throw new BadRequestException(
         'Para BIENES, el acto de recepción debe ser mínimo 7 días hábiles después del llamado.',
       );
-    if (!esDirecta && tipo === 'SERVICIOS' && diffDias < 9)
+    if (!esME && !esDirecta && tipo === 'SERVICIOS' && diffDias < 9)
       throw new BadRequestException(
         'Para SERVICIOS, el acto de recepción debe ser mínimo 9 días hábiles después del llamado.',
       );
-    if (!esDirecta && (tipo === 'OBRAS' || tipo === 'MIXTO') && diffDias < 11)
+    if (!esME && !esDirecta && (tipo === 'OBRAS' || tipo === 'MIXTO') && diffDias < 11)
       throw new BadRequestException(
         'Para OBRAS, el acto de recepción debe ser mínimo 11 días hábiles después del llamado.',
       );
 
     try {
       return await this.prisma.$transaction(async (tx) => {
+        if (esME) await comprobarFichaME(tx, id);
         if (expediente.modalidad?.modalidadSeleccion === 'ADJUDICACION_DIRECTA') {
           await tx.$queryRaw`SELECT "id_expediente_au_au" FROM "tb_expediente_contratacion"
             WHERE "id_expediente_au_au" = ${id} FOR UPDATE`;
@@ -799,7 +861,7 @@ export class ExpedienteContratacionService {
               'El cronograma de Contratación Directa ya no se puede modificar',
             );
         }
-        let cronogramaInfo;
+        let cronogramaInfo: CronogramaExpediente;
         const cronogramaData = {
           fechaLlamadoParticipar: new Date(dto.fechaLlamadoParticipar + 'T00:00:00Z'),
           fechaInicioDisponibilidadPliego: new Date(
@@ -864,6 +926,7 @@ export class ExpedienteContratacionService {
 
         let documentosDesactualizados: string[] = [];
         if (this.cambioCronograma(expediente.cronograma, cronogramaInfo)) {
+          if (esME) await revisarDesdeFichaME(tx, id, userId);
           await marcarDesactualizados(tx, id, DOCUMENTOS_DEL_CRONOGRAMA);
           // CD: sus documentos imprimen las fechas del acta, que hay que revisar (QA 15-12).
           if (esDirecta)
@@ -1085,6 +1148,7 @@ export class ExpedienteContratacionService {
         const expediente = await tx.expedienteContratacion.create({
           data: {
             descripcionObjeto: dto.descripcionObjeto,
+            causalProcedenciaMe: dto.causalProcedenciaMe,
             codigoNomenclatura: dto.codigoNomenclatura,
             enteId,
             modalidadId: modalidad.id,

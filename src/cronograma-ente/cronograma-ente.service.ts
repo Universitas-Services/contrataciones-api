@@ -9,7 +9,10 @@ import {
   DOCUMENTOS_DEL_CRONOGRAMA,
   marcarDesactualizados,
 } from '../common/utils/documentos-dependientes.util';
-import { esFeriadoNacional } from '../common/utils/feriados-nacionales.util';
+import {
+  esFeriadoNacional,
+  FERIADOS_NACIONALES_FIJOS,
+} from '../common/utils/feriados-nacionales.util';
 import { FeriadoNuevo, hoyEnCaracas, ocurrenciasDelFeriado } from './feriados.util';
 
 const CAMPOS_CRONOGRAMA = [
@@ -315,11 +318,18 @@ export class CronogramaEnteService {
     const festivosEnte = await this.prisma.diaNoLaborableEnte.findMany({
       where: {
         enteId,
+        activo: true,
         deletedAt: null,
       },
     });
 
-    const diasNoLaborables: any[] = [];
+    const diasNoLaborables: {
+      fecha: string;
+      descripcion: string;
+      tipo: string;
+      esRecurrente: boolean;
+    }[] = [];
+    let totalFestivosEnte = 0;
     const finesDeSemana: string[] = [];
 
     // Iterar día por día en el rango
@@ -346,11 +356,20 @@ export class CronogramaEnteService {
 
         const festivoEncontrado = festivoEspecifico || festivoRecurrente;
         if (festivoEncontrado) {
+          totalFestivosEnte++;
           diasNoLaborables.push({
             fecha: currentStr,
             descripcion: festivoEncontrado.descripcion,
             tipo: 'FESTIVO_ENTE',
             esRecurrente: festivoEncontrado.esRecurrente,
+          });
+        } else if (esFeriadoNacional(current)) {
+          // El calendario y el cálculo de plazos deben usar los mismos días hábiles.
+          diasNoLaborables.push({
+            fecha: currentStr,
+            descripcion: 'Feriado nacional',
+            tipo: 'FESTIVO_NACIONAL',
+            esRecurrente: FERIADOS_NACIONALES_FIJOS.some((dia) => dia === mmdd),
           });
         }
       }
@@ -359,8 +378,7 @@ export class CronogramaEnteService {
     }
 
     const totalFinesDesemana = finesDeSemana.length;
-    const totalFestivosEnte = diasNoLaborables.length;
-    const totalDiasNoLaborables = totalFinesDesemana + totalFestivosEnte;
+    const totalDiasNoLaborables = totalFinesDesemana + diasNoLaborables.length;
     const totalDiasRango =
       Math.floor((hastaDate.getTime() - desdeDate.getTime()) / (1000 * 60 * 60 * 24)) + 1;
     const totalDiasHabiles = totalDiasRango - totalDiasNoLaborables;
@@ -372,6 +390,7 @@ export class CronogramaEnteService {
         totalDiasNoLaborables,
         totalDiasHabiles,
         totalFestivosEnte,
+        totalFestivosNacionales: diasNoLaborables.length - totalFestivosEnte,
         totalFinesDesemana,
       },
     };

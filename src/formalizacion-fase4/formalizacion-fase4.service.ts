@@ -1,3 +1,4 @@
+import { exigirNoExcluido } from '../common/utils/flujo-expediente.util';
 import { condicionesDirecta } from '../contratacion-directa/documentos/fase1-documentos.mapper';
 import type { ModulosDirecta } from '../contratacion-directa/contratacion-directa.reglas';
 import {
@@ -99,6 +100,7 @@ export class FormalizacionFase4Service {
     if (!accesoGlobal && expediente.enteId !== user.enteId) {
       throw new ForbiddenException('No tiene acceso a este expediente');
     }
+    exigirNoExcluido(expediente);
     const esDirecta = expediente.modalidad?.modalidadSeleccion === 'ADJUDICACION_DIRECTA';
     if (esDirecta && user.rol === 'SUPERVISOR' && expediente.enteId !== user.enteId) {
       const asignado = await this.prisma.supervisorAsignacion.findUnique({
