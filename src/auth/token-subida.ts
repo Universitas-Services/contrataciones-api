@@ -10,6 +10,8 @@ const RUTAS_DE_SUBIDA = new Set([
   'POST /expedientes/:expedienteId/fase-preparatoria/especificaciones-tecnicas',
   'POST /expedientes/:expedienteId/fase-preparatoria/calificacion-legal/modelos',
   'POST /contratacion-directa/expedientes/:expedienteId/fase-1/archivos',
+  // Biblioteca Legal: PDF de hasta 25 MB.
+  'POST /biblioteca-contrataciones/documentos/:id/archivos/:clave',
 ]);
 
 /** Un token con alcance solo sirve en sus rutas; el de sesión no lleva alcance. */
