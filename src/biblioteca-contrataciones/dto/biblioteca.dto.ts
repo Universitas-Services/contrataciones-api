@@ -18,6 +18,15 @@ import { ESTADOS_FLUJO, TIPOS_DOCUMENTO } from '../tipos';
 import type { EstadoFlujo, TipoDocumento, ValorCampo } from '../tipos';
 
 export class IndexacionDto {
+  @ApiPropertyOptional({
+    example: 'Contrataciones Públicas',
+    description: 'Si no se envía, se conserva el que tenga el documento.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  tema_principal?: string;
+
   @ApiProperty({ type: [String] })
   @IsArray()
   @IsString({ each: true })

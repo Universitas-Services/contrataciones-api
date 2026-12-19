@@ -26,8 +26,8 @@ const consumidor = (req: RequestBiblioteca): ConsumidorBiblioteca =>
 /**
  * Consulta de la Biblioteca Legal para Pro y Express: solo documentos publicados.
  * Pro entra con su JWT (cualquier rol) y puede ver y descargar. Express entra desde su servidor
- * con la clave de servicio y la sesión del usuario: el usuario común solo ve; el admin, además,
- * descarga (con `contenido?descarga=true`, nunca con enlaces).
+ * con la clave de servicio y la sesión del usuario: solo ve el documento (y su traducción), sin
+ * enlaces, sin descarga y sin la versión con OCR, tampoco para su admin.
  */
 @ApiTags('📚 Biblioteca Legal · Consulta')
 @ApiBearerAuth('JWT-auth')
@@ -38,8 +38,8 @@ export class ConsultaBibliotecaController {
 
   @Get()
   @ApiOperation({ summary: 'Documentos publicados, con búsqueda y filtros' })
-  listar(@Query() query: ListarPublicadosQueryDto) {
-    return this.consulta.listar(query);
+  listar(@Query() query: ListarPublicadosQueryDto, @Req() req: RequestBiblioteca) {
+    return this.consulta.listar(query, consumidor(req));
   }
 
   @Get('filtros')
@@ -50,8 +50,8 @@ export class ConsultaBibliotecaController {
 
   @Get(':id')
   @ApiOperation({ summary: 'Detalle de un documento publicado' })
-  obtener(@Param('id', ParseUUIDPipe) id: string) {
-    return this.consulta.obtener(id);
+  obtener(@Param('id', ParseUUIDPipe) id: string, @Req() req: RequestBiblioteca) {
+    return this.consulta.obtener(id, consumidor(req));
   }
 
   @Get(':id/archivos/:clave/url')
@@ -76,7 +76,7 @@ export class ConsultaBibliotecaController {
     summary: 'El PDF en sí, sin entregar un enlace',
     description:
       'Lo usa el servidor de Express. Sin `descarga` se muestra (inline); con `descarga=true` ' +
-      'se descarga, y solo lo puede pedir quien tiene permiso (admin de Express): si no, 403.',
+      'se descarga. Desde Express, `descarga=true` y la clave `ocr` responden 403.',
   })
   @ApiParam({ name: 'clave', enum: CLAVES_ARCHIVO })
   async contenido(

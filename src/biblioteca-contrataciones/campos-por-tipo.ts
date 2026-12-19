@@ -48,7 +48,7 @@ export interface CampoDef {
 export interface ArchivosTipo {
   /** Rótulo del PDF principal. */
   principal: string;
-  /** Admite el PDF OCR cuando el principal no es legible. */
+  /** Admite el PDF con OCR cuando el principal no es legible (siempre opcional). */
   ocr: boolean;
   /** Admite el PDF traducido (opcional). */
   traducido: boolean;
@@ -161,7 +161,7 @@ export const DEFINICIONES_TIPO: Record<TipoDocumento, DefinicionTipo> = {
     numero: '6.2',
     nombre: 'Legislación internacional',
     descripcion: 'Normas de otros países, para derecho comparado.',
-    archivos: { principal: 'PDF de la norma', ocr: true, traducido: false },
+    archivos: { principal: 'PDF de la norma', ocr: true, traducido: true },
     categoriasPorDefecto: ['Derecho comparado'],
     campos: [
       { clave: 'tipo_norma', etiqueta: 'Tipo de norma', tipo: 'texto', requerido: true },
@@ -222,7 +222,7 @@ export const DEFINICIONES_TIPO: Record<TipoDocumento, DefinicionTipo> = {
     numero: '6.4',
     nombre: 'Instrumentos internacionales',
     descripcion: 'Pactos, convenciones, cartas y declaraciones.',
-    archivos: { principal: 'PDF del instrumento', ocr: false, traducido: false },
+    archivos: { principal: 'PDF del instrumento', ocr: true, traducido: true },
     campos: [
       {
         clave: 'tipo_instrumento',
@@ -277,7 +277,7 @@ export const DEFINICIONES_TIPO: Record<TipoDocumento, DefinicionTipo> = {
     numero: '6.5',
     nombre: 'Sentencias',
     descripcion: 'Jurisprudencia de tribunales venezolanos.',
-    archivos: { principal: 'PDF de la sentencia', ocr: false, traducido: false },
+    archivos: { principal: 'PDF de la sentencia', ocr: true, traducido: false },
     campos: [
       {
         clave: 'tipo_tribunal',
@@ -346,7 +346,7 @@ export const DEFINICIONES_TIPO: Record<TipoDocumento, DefinicionTipo> = {
     numero: '6.6',
     nombre: 'Sentencias internacionales',
     descripcion: 'Jurisprudencia de cortes extranjeras o internacionales.',
-    archivos: { principal: 'PDF de la sentencia', ocr: false, traducido: true },
+    archivos: { principal: 'PDF de la sentencia', ocr: true, traducido: true },
     campos: [
       {
         clave: 'tipo_corte',
@@ -391,7 +391,7 @@ export const DEFINICIONES_TIPO: Record<TipoDocumento, DefinicionTipo> = {
     numero: '6.7',
     nombre: 'Doctrina administrativa',
     descripcion: 'Memorandos, providencias y resoluciones de órganos administrativos.',
-    archivos: { principal: 'PDF del documento', ocr: false, traducido: false },
+    archivos: { principal: 'PDF del documento', ocr: true, traducido: false },
     campos: [
       {
         clave: 'tipo',
@@ -418,7 +418,7 @@ export const DEFINICIONES_TIPO: Record<TipoDocumento, DefinicionTipo> = {
     numero: '6.8',
     nombre: 'Doctrina',
     descripcion: 'Libros, artículos, ponencias e investigaciones.',
-    archivos: { principal: 'PDF de la obra', ocr: false, traducido: false },
+    archivos: { principal: 'PDF de la obra', ocr: true, traducido: false },
     campos: [
       {
         clave: 'tipo_doctrina',
@@ -461,7 +461,7 @@ export const DEFINICIONES_TIPO: Record<TipoDocumento, DefinicionTipo> = {
     numero: '6.9',
     nombre: 'Otro',
     descripcion: 'Documentos que no encajan en los demás tipos.',
-    archivos: { principal: 'PDF del documento', ocr: false, traducido: false },
+    archivos: { principal: 'PDF del documento', ocr: true, traducido: false },
     campos: [
       {
         clave: 'tipo_documento_otro',

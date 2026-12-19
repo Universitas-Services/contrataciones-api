@@ -17,7 +17,6 @@ export interface DocumentoValidable {
   tipo_documento: TipoDocumento;
   campos: Record<string, ValorCampo>;
   indexacion: IndexacionDocumento;
-  no_legible: boolean;
   archivos: Partial<Record<ClaveArchivo, unknown>>;
 }
 
@@ -51,9 +50,6 @@ export function validarParaEnvio(doc: DocumentoValidable): Record<string, string
 
   if (!doc.archivos.principal) {
     errores['archivo.principal'] = `Adjunta el ${definicion.archivos.principal}.`;
-  }
-  if (definicion.archivos.ocr && doc.no_legible && !doc.archivos.ocr) {
-    errores['archivo.ocr'] = 'El documento no es legible: adjunta el PDF procesado con OCR.';
   }
 
   const ix = doc.indexacion;

@@ -9,8 +9,6 @@ import { createHash } from 'crypto';
 /** Lo que el API necesita saber de un usuario de GCP Express. */
 export interface UsuarioExpress {
   email: string;
-  /** Admin de Express (is_staff e is_superuser, igual que en GCPE-FE): puede descargar. */
-  admin: boolean;
 }
 
 /** Cuánto se recuerda una sesión ya verificada, para no consultar a Express en cada clic. */
@@ -62,20 +60,13 @@ export class SesionExpress {
       throw new ServiceUnavailableException('No se pudo verificar tu sesión. Intenta de nuevo.');
     }
 
-    const datos = (await respuesta.json().catch(() => null)) as {
-      email?: unknown;
-      is_staff?: unknown;
-      is_superuser?: unknown;
-    } | null;
+    const datos = (await respuesta.json().catch(() => null)) as { email?: unknown } | null;
     if (!datos || typeof datos.email !== 'string' || !datos.email) {
       this.logger.error('Express respondió /api/me sin el correo del usuario.');
       throw new ServiceUnavailableException('No se pudo verificar tu sesión. Intenta de nuevo.');
     }
 
-    const usuario: UsuarioExpress = {
-      email: datos.email,
-      admin: datos.is_staff === true && datos.is_superuser === true,
-    };
+    const usuario: UsuarioExpress = { email: datos.email };
     this.guardar(llave, usuario);
     return usuario;
   }
