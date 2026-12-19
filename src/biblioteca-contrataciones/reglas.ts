@@ -28,6 +28,13 @@ function vacio(valor: ValorCampo | undefined): boolean {
   return false;
 }
 
+/** AAAA-MM-DD de un día que existe (31/02 no). */
+function esFecha(valor: ValorCampo | undefined): boolean {
+  if (typeof valor !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) return false;
+  const fecha = new Date(`${valor}T00:00:00Z`);
+  return !Number.isNaN(fecha.getTime()) && fecha.toISOString().startsWith(valor);
+}
+
 /** Errores por campo para «Enviar a revisión» (guardar un borrador no valida nada). */
 export function validarParaEnvio(doc: DocumentoValidable): Record<string, string> {
   const errores: Record<string, string> = {};
@@ -39,6 +46,9 @@ export function validarParaEnvio(doc: DocumentoValidable): Record<string, string
     if (requerido && vacio(valor)) {
       errores[campo.clave] = `${campo.etiqueta} es obligatorio.`;
       continue;
+    }
+    if (campo.tipo === 'fecha' && !vacio(valor) && !esFecha(valor)) {
+      errores[campo.clave] = `${campo.etiqueta}: escribe la fecha como día/mes/año.`;
     }
     if (campo.tipo === 'numero' && !vacio(valor)) {
       const n = Number(valor);
