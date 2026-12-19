@@ -17,7 +17,6 @@ export interface DocumentoValidable {
   tipo_documento: TipoDocumento;
   campos: Record<string, ValorCampo>;
   indexacion: IndexacionDocumento;
-  no_legible: boolean;
   archivos: Partial<Record<ClaveArchivo, unknown>>;
 }
 
@@ -27,6 +26,13 @@ function vacio(valor: ValorCampo | undefined): boolean {
   if (Array.isArray(valor)) return valor.length === 0;
   if (typeof valor === 'number') return Number.isNaN(valor);
   return false;
+}
+
+/** AAAA-MM-DD de un día que existe (31/02 no). */
+function esFecha(valor: ValorCampo | undefined): boolean {
+  if (typeof valor !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) return false;
+  const fecha = new Date(`${valor}T00:00:00Z`);
+  return !Number.isNaN(fecha.getTime()) && fecha.toISOString().startsWith(valor);
 }
 
 /** Errores por campo para «Enviar a revisión» (guardar un borrador no valida nada). */
@@ -41,6 +47,9 @@ export function validarParaEnvio(doc: DocumentoValidable): Record<string, string
       errores[campo.clave] = `${campo.etiqueta} es obligatorio.`;
       continue;
     }
+    if (campo.tipo === 'fecha' && !vacio(valor) && !esFecha(valor)) {
+      errores[campo.clave] = `${campo.etiqueta}: escribe la fecha como día/mes/año.`;
+    }
     if (campo.tipo === 'numero' && !vacio(valor)) {
       const n = Number(valor);
       if (!Number.isInteger(n) || n <= 0) {
@@ -51,9 +60,6 @@ export function validarParaEnvio(doc: DocumentoValidable): Record<string, string
 
   if (!doc.archivos.principal) {
     errores['archivo.principal'] = `Adjunta el ${definicion.archivos.principal}.`;
-  }
-  if (definicion.archivos.ocr && doc.no_legible && !doc.archivos.ocr) {
-    errores['archivo.ocr'] = 'El documento no es legible: adjunta el PDF procesado con OCR.';
   }
 
   const ix = doc.indexacion;

@@ -134,6 +134,8 @@ export class DocumentosService {
       titulo: tituloDocumento(dto.campos).slice(0, 500),
       campos: dto.campos as Prisma.InputJsonValue,
       categorias: dto.indexacion.categorias,
+      // undefined: Prisma no toca la columna.
+      temaPrincipal: dto.indexacion.tema_principal?.trim(),
       otrosTemas: dto.indexacion.otros_temas,
       resumenDescriptivo: dto.indexacion.resumen_descriptivo,
       resumenCorto: dto.indexacion.resumen_corto,
@@ -655,7 +657,11 @@ function calcularCambios(
       cambios.push({ campo: clave, antes: doc.campos[clave], despues: campos[clave] });
     }
   }
-  const nueva = { ...dto.indexacion, etiquetas: dto.etiquetas };
+  const nueva = {
+    ...dto.indexacion,
+    tema_principal: dto.indexacion.tema_principal?.trim() ?? doc.indexacion.tema_principal,
+    etiquetas: dto.etiquetas,
+  };
   for (const clave of Object.keys(nueva) as (keyof typeof nueva)[]) {
     const antes = doc.indexacion[clave];
     const despues = nueva[clave];

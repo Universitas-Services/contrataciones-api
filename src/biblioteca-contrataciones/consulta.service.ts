@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { AlmacenamientoBiblioteca, minutosEnlace } from './almacenamiento/almacenamiento';
@@ -18,7 +18,7 @@ import {
 export interface ConsumidorBiblioteca {
   /** `usuario`: alguien con sesión en este API (Pro, Admin). `express`: un usuario de Express. */
   tipo: 'usuario' | 'express';
-  /** Pro y Admin: sí. Express: solo su admin. */
+  /** Pro y Admin: sí. Express: nunca. */
   puedeDescargar: boolean;
   /** Correo del usuario de Express, para los registros. */
   email?: string;
@@ -28,19 +28,20 @@ const PUBLICADO: Prisma.BibDocumentoWhereInput = { estadoFlujo: 'PUBLICADO', del
 
 /**
  * Consulta de la Biblioteca para todos los usuarios: solo documentos publicados y sin datos de
- * curaduría (historial, motivos, quién lo cargó). Pro puede ver y descargar; en Express, el
- * usuario común solo ve y el admin ve y descarga.
+ * curaduría (historial, motivos, quién lo cargó). Pro puede ver y descargar, también la versión
+ * con OCR; en Express solo se ve el documento.
  */
 @Injectable()
 export class ConsultaBibliotecaService {
-  private readonly logger = new Logger(ConsultaBibliotecaService.name);
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly almacenamiento: AlmacenamientoBiblioteca,
   ) {}
 
-  async listar(query: ListarPublicadosQueryDto): Promise<Paginado<DocumentoPublicado>> {
+  async listar(
+    query: ListarPublicadosQueryDto,
+    quien: ConsumidorBiblioteca,
+  ): Promise<Paginado<DocumentoPublicado>> {
     const limit = query.limit ?? 12;
     const where: Prisma.BibDocumentoWhereInput = {
       ...PUBLICADO,
@@ -56,6 +57,7 @@ export class ConsultaBibliotecaService {
         { titulo: { contains: termino, mode: 'insensitive' } },
         { palabraClave: { contains: termino, mode: 'insensitive' } },
         { resumenDescriptivo: { contains: termino, mode: 'insensitive' } },
+        { temaPrincipal: { contains: termino, mode: 'insensitive' } },
       ];
     }
     const total = await this.prisma.bibDocumento.count({ where });
@@ -68,7 +70,13 @@ export class ConsultaBibliotecaService {
       skip: (page - 1) * limit,
       take: limit,
     });
-    return { data: docs.map(aPublicado), total, page, limit, totalPages };
+    return {
+      data: docs.map((d) => aPublicado(d, { sinOcr: quien.tipo === 'express' })),
+      total,
+      page,
+      limit,
+      totalPages,
+    };
   }
 
   /** Conteos para armar los filtros: tipos, etiquetas y categorías con documentos publicados. */
@@ -111,8 +119,8 @@ export class ConsultaBibliotecaService {
     };
   }
 
-  async obtener(id: string): Promise<DocumentoPublicado> {
-    return aPublicado(await this.publicado(id));
+  async obtener(id: string, quien: ConsumidorBiblioteca): Promise<DocumentoPublicado> {
+    return aPublicado(await this.publicado(id), { sinOcr: quien.tipo === 'express' });
   }
 
   /** Enlace temporal para el visor (inline) o para descargar. Express no recibe enlaces. */
@@ -141,10 +149,10 @@ export class ConsultaBibliotecaService {
     if (descarga && !quien.puedeDescargar) {
       throw new ForbiddenException('No tienes permiso para descargar documentos.');
     }
-    const archivo = await this.archivo(id, clave);
-    if (descarga && quien.tipo === 'express') {
-      this.logger.log(`Descarga desde Express: ${quien.email ?? '?'} · ${id} · ${clave}`);
+    if (clave === 'ocr' && quien.tipo === 'express') {
+      throw new ForbiddenException('La versión con OCR está disponible en GCP Pro.');
     }
+    const archivo = await this.archivo(id, clave);
     const { flujo, tamano } = await this.almacenamiento.leer(archivo.ruta);
     return { flujo, tamano, nombre: archivo.nombre, tipoMime: archivo.tipoMime };
   }

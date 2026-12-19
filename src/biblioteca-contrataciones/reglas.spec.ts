@@ -1,4 +1,4 @@
-import { tituloDocumento } from './campos-por-tipo';
+import { DEFINICIONES_TIPO, LISTA_TIPOS, tituloDocumento } from './campos-por-tipo';
 import {
   normalizarTexto,
   puedeDespublicar,
@@ -13,6 +13,7 @@ import {
 } from './reglas';
 
 const indexacionCompleta = {
+  tema_principal: '',
   otros_temas: [],
   categorias: ['Derecho Administrativo'],
   etiquetas: ['etq-1'],
@@ -34,7 +35,6 @@ const legislacion = (campos: DocumentoValidable['campos'] = {}): DocumentoValida
     ...campos,
   },
   indexacion: indexacionCompleta,
-  no_legible: false,
   archivos: { principal: {} },
 });
 
@@ -57,9 +57,19 @@ describe('Biblioteca Legal · reglas', () => {
     ]);
   });
 
-  it('exige el PDF con OCR cuando el principal no es legible', () => {
-    const errores = validarParaEnvio({ ...legislacion(), no_legible: true });
-    expect(errores['archivo.ocr']).toBeDefined();
+  it('el PDF con OCR es opcional y todos los tipos lo admiten', () => {
+    expect(validarParaEnvio(legislacion())['archivo.ocr']).toBeUndefined();
+    expect(LISTA_TIPOS.every((t) => t.archivos.ocr)).toBe(true);
+  });
+
+  it('el PDF traducido solo aplica a documentos que pueden venir en otro idioma', () => {
+    const conTraduccion = LISTA_TIPOS.filter((t) => t.archivos.traducido).map((t) => t.tipo);
+    expect(conTraduccion.sort()).toEqual([
+      'instrumento_internacional',
+      'legislacion_internacional',
+      'sentencia_internacional',
+    ]);
+    expect(DEFINICIONES_TIPO.sentencia.archivos.traducido).toBe(false);
   });
 
   it('en sentencias, sala y magistrado solo aplican al TSJ', () => {
@@ -81,6 +91,14 @@ describe('Biblioteca Legal · reglas', () => {
     });
     expect(municipio.sala).toBeUndefined();
     expect(municipio.municipio).toBeDefined();
+  });
+
+  it('una fecha que no es AAAA-MM-DD o no existe no se puede enviar', () => {
+    for (const fecha of ['19/11/2014', '2020-02-31']) {
+      expect(validarParaEnvio(legislacion({ fecha_publicacion: fecha }))).toHaveProperty(
+        'fecha_publicacion',
+      );
+    }
   });
 
   it('los números deben ser enteros positivos', () => {

@@ -68,6 +68,7 @@ const CATALOGOS: Record<string, string[]> = {
     'Control Fiscal',
     'Derecho comparado',
   ],
+  temas: ['Contrataciones Públicas', 'Derecho Urbanístico'],
   idiomas: ['Español', 'Inglés', 'Francés', 'Portugués', 'Árabe', 'Chino', 'Ruso'],
 };
 
@@ -223,6 +224,7 @@ async function main() {
           fecha_publicacion: '2014-11-19',
           numero_gaceta: '6.154',
         },
+        temaPrincipal: 'Contrataciones Públicas',
         categorias: ['Derecho Administrativo'],
         resumenDescriptivo:
           'Regula las actuaciones de los órganos y entes del Estado para la adquisición de bienes, prestación de servicios y ejecución de obras, y estructura el Sistema Nacional de Contrataciones.',
@@ -257,6 +259,7 @@ async function main() {
           fecha_publicacion: '1981-07-01',
           numero_gaceta: '2.818',
         },
+        temaPrincipal: 'Contrataciones Públicas',
         categorias: ['Derecho Administrativo', 'Derecho Procesal Administrativo'],
         resumenDescriptivo:
           'Rige la actuación de la Administración Pública y garantiza que su actividad se sujete a los principios de economía, eficacia, celeridad e imparcialidad.',
@@ -287,6 +290,7 @@ async function main() {
           fecha_publicacion: '2018-01-11',
           numero_gaceta: '41.318',
         },
+        temaPrincipal: 'Contrataciones Públicas',
         categorias: ['Derecho Administrativo'],
         resumenDescriptivo:
           'Unifica el Sistema Integrado de Contrataciones del Estado y crea la UCAU para fijar umbrales de contratación.',

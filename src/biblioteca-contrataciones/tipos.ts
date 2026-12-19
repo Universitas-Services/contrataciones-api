@@ -61,12 +61,14 @@ export const CATALOGOS = [
   'tipo_doctrina',
   'categorias',
   'idiomas',
+  'temas',
 ] as const;
 export type NombreCatalogo = (typeof CATALOGOS)[number];
 
 export type ValorCampo = string | string[] | number | boolean | null;
 
 export interface IndexacionDocumento {
+  tema_principal: string;
   otros_temas: string[];
   categorias: string[];
   etiquetas: string[];

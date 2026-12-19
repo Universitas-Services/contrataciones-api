@@ -24,7 +24,7 @@ function iguales(a: string, b: string): boolean {
  *  - o, desde el servidor de Express, las dos cabeceras:
  *      `x-api-key` = BIBLIOTECA_CLAVE_EXPRESS (que la llamada viene de ese servidor) y
  *      `x-sesion-express` = el token del usuario, que se comprueba con el backend de Express.
- *    El usuario común solo ve; el admin de Express ve y descarga.
+ *    En Express nadie descarga, ni siquiera su admin: solo se ve.
  */
 @Injectable()
 export class ConsultaBibliotecaGuard extends AuthGuard('jwt') {
@@ -47,7 +47,7 @@ export class ConsultaBibliotecaGuard extends AuthGuard('jwt') {
       const usuario = await this.sesionExpress.verificar(token);
       req.consumidorBiblioteca = {
         tipo: 'express',
-        puedeDescargar: usuario.admin,
+        puedeDescargar: false,
         email: usuario.email,
       };
       return true;

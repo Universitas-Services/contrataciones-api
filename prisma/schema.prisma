@@ -1954,11 +1954,12 @@ model BibDocumento {
   /// Campos propios del tipo («Parametrización»): gaceta, tribunal, sala, país, fechas…
   campos               Json                    @default("{}")
   categorias           String[]                @default([])
+  temaPrincipal        String                  @default("") @map("tema_principal") @db.VarChar(255)
   otrosTemas           String[]                @default([]) @map("otros_temas")
   resumenDescriptivo   String                  @default("") @map("resumen_descriptivo")
   resumenCorto         String                  @default("") @map("resumen_corto")
   palabraClave         String                  @default("") @map("palabra_clave") @db.VarChar(255)
-  /// El PDF principal es solo imagen: exige el PDF procesado con OCR.
+  /// El PDF principal es solo imagen: puede llevar aparte el PDF procesado con OCR.
   noLegible            Boolean                 @default(false) @map("no_legible")
   /// Casilla «Legibilidad OCR» del PDF procesado (opcional).
   legibleOcr           Boolean?                @map("legible_ocr")

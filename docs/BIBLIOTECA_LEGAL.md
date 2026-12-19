@@ -1,7 +1,7 @@
 # Biblioteca Legal de Contrataciones Públicas
 
 Origen único de la Biblioteca. La curaduría se hace desde el **Admin** (roles `CURADOR` y
-`REVISOR`); la consulta, desde **GCP Pro** (ver y descargar) y **GCP Express** (el usuario común solo ve; el admin de Express ve y descarga).
+`REVISOR`); la consulta, desde **GCP Pro** (ver, descargar y versión con OCR) y **GCP Express** (solo ver, también para su admin).
 
 ## Flujo
 
@@ -15,6 +15,13 @@ borrador ──enviar──► pendiente_aprobacion ──aprobar──► publi
   publicado o despublicado.
 - La versión sube al reenviar tras una observación o una despublicación, y al editar un publicado.
 - Todo queda en el historial, con el rol con el que se actuó.
+
+## Archivos e indexación
+
+- **PDF con OCR**: opcional en todos los tipos; se adjunta cuando el original es solo imagen.
+- **PDF traducido**: opcional en legislación, instrumentos y sentencias internacionales.
+- **Tema principal** (`indexacion.tema_principal`): opcional, con opciones del catálogo `temas`.
+  Si no se envía al editar, se conserva el que había.
 
 ## Endpoints
 
@@ -39,27 +46,26 @@ Curaduría (`/biblioteca-contrataciones`, JWT con rol `CURADOR` o `REVISOR`):
 
 Consulta (`/biblioteca-contrataciones/publicados`, solo documentos publicados):
 
-| Método y ruta                                                     | Pro (JWT, cualquier rol) | Express, usuario común | Express, admin |
-| ----------------------------------------------------------------- | ------------------------ | ---------------------- | -------------- |
-| `GET /publicados?tipo=&search=&etiqueta=&categoria=&page=&limit=` | Sí                       | Sí                     | Sí             |
-| `GET /publicados/filtros`                                         | Sí                       | Sí                     | Sí             |
-| `GET /publicados/:id`                                             | Sí                       | Sí                     | Sí             |
-| `GET /publicados/:id/archivos/:clave/url?descarga=`               | Sí (ver y descargar)     | No (403)               | No (403)       |
-| `GET /publicados/:id/archivos/:clave/contenido`                   | Sí                       | Sí (inline)            | Sí (inline)    |
-| `GET /publicados/:id/archivos/:clave/contenido?descarga=true`     | Sí                       | No (403)               | Sí             |
+| Método y ruta                                                     | Pro (JWT, cualquier rol) | Express (cualquier usuario)    |
+| ----------------------------------------------------------------- | ------------------------ | ------------------------------ |
+| `GET /publicados?tipo=&search=&etiqueta=&categoria=&page=&limit=` | Sí                       | Sí                             |
+| `GET /publicados/filtros`                                         | Sí                       | Sí                             |
+| `GET /publicados/:id`                                             | Sí                       | Sí                             |
+| `GET /publicados/:id/archivos/:clave/url?descarga=`               | Sí (ver y descargar)     | No (403)                       |
+| `GET /publicados/:id/archivos/:clave/contenido`                   | Sí                       | Sí (inline), salvo `ocr` (403) |
+| `GET /publicados/:id/archivos/:clave/contenido?descarga=true`     | Sí                       | No (403)                       |
 
 Express inicia sesión contra otro backend (Django), así que su **servidor** llama a este API con
 dos cabeceras, que nunca llegan al navegador:
 
 - `x-api-key: <BIBLIOTECA_CLAVE_EXPRESS>`: que la llamada viene del servidor de Express.
 - `x-sesion-express: <token de acceso del usuario>`: el API lo comprueba con
-  `GET {EXPRESS_API_URL}/api/me`. Admin de Express es quien tiene `is_staff` **e** `is_superuser`
-  (la misma regla que usa GCPE-FE).
+  `GET {EXPRESS_API_URL}/api/me`.
 
 Si Express rechaza el token, responde 401; si no responde o falta `EXPRESS_API_URL`, 503: la
 sesión nunca se da por buena sin comprobarla. Una sesión válida se recuerda 60 segundos. El API
-no necesita la clave con la que Express firma sus tokens. Express nunca recibe enlaces: el admin
-descarga con `contenido?descarga=true` y cada descarga queda en el log con su correo.
+no necesita la clave con la que Express firma sus tokens. Express nunca recibe enlaces ni
+descarga, y tampoco recibe la versión con OCR (no aparece en `archivos`; pedirla responde 403).
 
 ### Usuarios de la biblioteca (`/biblioteca-contrataciones/usuarios`, solo UNIVERSITAS)
 
