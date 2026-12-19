@@ -93,6 +93,14 @@ describe('Biblioteca Legal · reglas', () => {
     expect(municipio.municipio).toBeDefined();
   });
 
+  it('una fecha que no es AAAA-MM-DD o no existe no se puede enviar', () => {
+    for (const fecha of ['19/11/2014', '2020-02-31']) {
+      expect(validarParaEnvio(legislacion({ fecha_publicacion: fecha }))).toHaveProperty(
+        'fecha_publicacion',
+      );
+    }
+  });
+
   it('los números deben ser enteros positivos', () => {
     const errores = validarParaEnvio({
       ...legislacion(),
