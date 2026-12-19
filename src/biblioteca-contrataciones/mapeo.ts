@@ -70,6 +70,7 @@ export function aDocumento(doc: DocumentoDb): DocumentoBiblioteca {
     titulo: doc.titulo,
     campos: (doc.campos ?? {}) as Record<string, ValorCampo>,
     indexacion: {
+      tema_principal: doc.temaPrincipal,
       otros_temas: doc.otrosTemas,
       categorias: doc.categorias,
       etiquetas: doc.etiquetas.map((e) => e.etiquetaId),
@@ -115,11 +116,13 @@ export function aEvento(h: HistorialDb): EventoHistorial {
   };
 }
 
-export function aPublicado(doc: PublicadoDb): DocumentoPublicado {
+/** `sinOcr`: Express solo muestra el documento; la versión con OCR es de Pro. */
+export function aPublicado(doc: PublicadoDb, { sinOcr = false } = {}): DocumentoPublicado {
   const campos = (doc.campos ?? {}) as Record<string, ValorCampo>;
   const corto = campos.titulo_corto ?? campos.titulo_breve;
   const archivos: DocumentoPublicado['archivos'] = {};
   for (const a of doc.archivos) {
+    if (sinOcr && a.clave === 'OCR') continue;
     archivos[deClaveDb(a.clave)] = { nombre: a.nombre, tamano: a.tamanoBytes };
   }
   return {
@@ -130,6 +133,7 @@ export function aPublicado(doc: PublicadoDb): DocumentoPublicado {
     version: doc.version,
     campos,
     indexacion: {
+      tema_principal: doc.temaPrincipal,
       otros_temas: doc.otrosTemas,
       categorias: doc.categorias,
       etiquetas: doc.etiquetas.map((e) => e.etiqueta),

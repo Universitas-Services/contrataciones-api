@@ -29,21 +29,13 @@ describe('SesionExpress', () => {
     fetchMock.mockRestore();
   });
 
-  it('pregunta a /api/me con el token y reconoce al usuario común', async () => {
+  it('pregunta a /api/me con el token y devuelve su correo', async () => {
     fetchMock.mockResolvedValue(respuesta(200, comun));
     const usuario = await new SesionExpress().verificar('tok');
-    expect(usuario).toEqual({ email: comun.email, admin: false });
+    expect(usuario).toEqual({ email: comun.email });
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(`${URL_EXPRESS}/api/me`);
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer tok');
-  });
-
-  it('admin solo con is_staff e is_superuser a la vez', async () => {
-    fetchMock.mockResolvedValueOnce(respuesta(200, admin));
-    fetchMock.mockResolvedValueOnce(respuesta(200, { ...admin, is_superuser: false }));
-    const sesion = new SesionExpress();
-    expect((await sesion.verificar('a')).admin).toBe(true);
-    expect((await sesion.verificar('b')).admin).toBe(false);
   });
 
   it('token rechazado por Express → 401', async () => {
@@ -101,25 +93,17 @@ describe('ConsultaBibliotecaGuard (Express)', () => {
     return new ConsultaBibliotecaGuard({ verificar } as unknown as SesionExpress);
   }
 
-  it('clave correcta + sesión de admin → puede descargar', async () => {
+  it('clave correcta + sesión → solo ver, también para el admin', async () => {
     process.env.BIBLIOTECA_CLAVE_EXPRESS = CLAVE;
-    const verificar = jest.fn().mockResolvedValue({ email: admin.email, admin: true });
+    const verificar = jest.fn().mockResolvedValue({ email: admin.email });
     const { req, ctx } = contexto({ 'x-api-key': CLAVE, 'x-sesion-express': 'tok' });
     await expect(guardCon(verificar).canActivate(ctx)).resolves.toBe(true);
     expect(verificar).toHaveBeenCalledWith('tok');
     expect(req.consumidorBiblioteca).toEqual({
       tipo: 'express',
-      puedeDescargar: true,
+      puedeDescargar: false,
       email: admin.email,
     });
-  });
-
-  it('clave correcta + usuario común → solo ver', async () => {
-    process.env.BIBLIOTECA_CLAVE_EXPRESS = CLAVE;
-    const verificar = jest.fn().mockResolvedValue({ email: comun.email, admin: false });
-    const { req, ctx } = contexto({ 'x-api-key': CLAVE, 'x-sesion-express': 'tok' });
-    await guardCon(verificar).canActivate(ctx);
-    expect(req.consumidorBiblioteca?.puedeDescargar).toBe(false);
   });
 
   it('la clave sola ya no basta: falta la sesión → 401', async () => {
