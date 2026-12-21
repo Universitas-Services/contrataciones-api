@@ -123,6 +123,8 @@ docker-compose.override.yml
 # UPLOADS & GENERATED FILES
 # ============================================================================
 uploads/
+# PDF de la Biblioteca Legal con almacenamiento local (BIBLIOTECA_ALMACENAMIENTO=local)
+almacenamiento-privado/
 generated/
 temp/
 tmp/
@@ -204,3 +206,7 @@ config.local.js
 .env.bak*
 .env.*.bak
 *.env.bak
+
+# Llaves de cuentas de servicio de Google Cloud (Biblioteca Legal): nunca al repositorio
+llave-*.json
+*-service-account*.json
