@@ -216,6 +216,9 @@ async function recorrido() {
   const enteId = login.user.ente.id;
   const where = { enteId, deletedAt: null };
   const autoridadId = (await db.maximaAutoridad.findFirstOrThrow({ where })).id;
+  const unidadContratanteId = (
+    await db.unidadContratante.findFirstOrThrow({ where: { ...where, activa: true } })
+  ).id;
   const unidadUsuariaId = (await db.unidadUsuaria.findFirstOrThrow({ where })).id;
   const pdf = new Uint8Array(await crearPdfDirecta([{ titulo: 'Anexo de prueba', secciones: [] }]));
   const adjuntar = (bytes: Uint8Array<ArrayBuffer>) => {
@@ -265,6 +268,14 @@ async function recorrido() {
       assert.deepEqual([data.estatusProceso, data.flujoMe.motivoCierre], [estatus, motivo]);
     };
     await http('PATCH', ficha, { autoridadId, unidadUsuariaId });
+    // Una unidad que no es del ente se rechaza; la propia vuelve en el GET y sale en los documentos.
+    await http('PATCH', ficha, { unidadContratanteId: randomUUID() }, 400);
+    await http('PATCH', ficha, { unidadContratanteId });
+    assert.equal(
+      (await http<{ data: { unidadContratanteId: string } }>('GET', ficha)).data
+        .unidadContratanteId,
+      unidadContratanteId,
+    );
     await http(
       'PUT',
       ficha + '/cronograma',
@@ -274,6 +285,7 @@ async function recorrido() {
     await http('PUT', ficha + '/cronograma', cronograma);
     const uno = await leer(1);
     assert.equal(uno.ctx.causal, borrador.causalProcedenciaMe);
+    assert(uno.ctx.unidadContratante?.nombre);
     assert.equal(uno.ctx.fechas.fecVerificacionRecaudosMe, '2026-12-16');
     await http('GET', ruta(2), undefined, 409);
     await guardar(1, uno.revision, {}, true, 400);
@@ -320,7 +332,12 @@ async function recorrido() {
     const avance = await guardar(1, draft.revision, d, true);
     assert.equal(avance.faseActual, 2);
     const doc = ruta(1) + '/documentos/condiciones/';
-    assert(new PizZip(await http<Buffer>('GET', doc + 'docx')).file('word/document.xml'));
+    assert(
+      new PizZip(await http<Buffer>('GET', doc + 'docx'))
+        .file('word/document.xml')
+        ?.asText()
+        .includes(uno.ctx.unidadContratante.nombre),
+    );
     assert.equal((await http<Buffer>('GET', doc + 'pdf')).subarray(0, 5).toString(), '%PDF-');
     if (caso === 'contrato') {
       const consulta = await http<{ biblioteca: { titulo: string }[] }>('GET', ruta(1));

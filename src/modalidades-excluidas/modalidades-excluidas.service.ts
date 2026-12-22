@@ -29,6 +29,7 @@ const incluir = {
   cronograma: true,
   ente: { select: { nombre: true } },
   unidadUsuaria: { select: { nombreUnidadUsuaria: true, enteId: true } },
+  unidadContratante: true,
   autoridad: {
     select: { nombreCompletoAutoridad: true, nombreCompletoDelegado: true, enteId: true },
   },
@@ -124,6 +125,7 @@ export class ModalidadesExcluidasService {
   /** Lo que la ficha aporta a la primera fase. */
   private async contextoFicha(exp: Expediente): Promise<ContextoME> {
     const c = exp.cronograma;
+    const uc = exp.unidadContratante;
     const anio = c?.fechaLlamadoParticipar?.getUTCFullYear() ?? new Date().getUTCFullYear();
     const feriados = await this.calendario.getDiasNoLaborablesParaCalculo(exp.enteId);
     const autoridad = exp.autoridadFirmaComoDelegado
@@ -143,6 +145,14 @@ export class ModalidadesExcluidasService {
       ente: exp.ente.nombre,
       autoridad: autoridad ?? '',
       unidad: exp.unidadUsuaria?.nombreUnidadUsuaria ?? '',
+      ...(uc && {
+        unidadContratante: {
+          nombre: uc.nombreUnidadContratante,
+          responsable: uc.nombreResponsableUnidadContratante || uc.nombreResponsableUnidad,
+          cargo: uc.cargoResponsable,
+          cedula: uc.cedulaResponsableUnidadContratante ?? '',
+        },
+      }),
       fechas: {
         fecInicioProcedimientoMe: dia(c?.fechaLlamadoParticipar),
         fecVerificacionRecaudosMe: dia(c?.fechaActoRecepcionAperturaSobres),

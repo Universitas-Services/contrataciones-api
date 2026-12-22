@@ -920,6 +920,16 @@ export function resumen1(d: Fase1Data, ctx: ContextoME): ParcialME {
     },
   };
 }
+/** Titular de la Unidad Contratante, que suscribe el acta, las solicitudes y el informe 3.1. */
+export function firmaUnidad1({ unidadContratante: uc }: ContextoME) {
+  return [
+    uc?.nombre ?? '',
+    uc
+      ? [uc.responsable, uc.cargo, uc.cedula && 'C.I. ' + uc.cedula].filter(Boolean).join(' · ')
+      : '',
+    'Firma y sello ___________________________________',
+  ].filter(Boolean);
+}
 export function textoCampo1<T>(campo: Campo1<T>, datos: T) {
   const valor = datos[campo.clave];
   if (valor == null || valor === '') return '';
@@ -963,8 +973,10 @@ export function evaluar1(d: Fase1Data, ctx: ContextoME): ResultadoME {
     'Datos del procedimiento',
     ctx.objeto,
     `Artículo 5, numeral ${numeral1(ctx)} · ${ctx.codigo}`,
-    ctx.unidad,
+    'Unidad Usuaria · ' + ctx.unidad,
+    ctx.unidadContratante ? 'Unidad Contratante · ' + ctx.unidadContratante.nombre : '',
   );
+  const firmaUc = seccion('Unidad Contratante', ...firmaUnidad1(ctx));
   const anexo = seccion(
     'Especificaciones técnicas y términos de referencia',
     'Anexo I · ' + d.anexo?.nombre,
@@ -1077,6 +1089,7 @@ export function evaluar1(d: Fase1Data, ctx: ContextoME): ResultadoME {
         ...secciones(3),
         seccion('Condiciones aprobadas', d.codigoCondiciones),
         ...seleccion,
+        firmaUc,
       ],
     });
     for (const p of aptos) {
@@ -1107,6 +1120,7 @@ export function evaluar1(d: Fase1Data, ctx: ContextoME): ResultadoME {
           ),
           anexo,
           ...(d.anexos.length ? [seccion('Anexos', ...d.anexos)] : []),
+          firmaUc,
         ],
       });
     }

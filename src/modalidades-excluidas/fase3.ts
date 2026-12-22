@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { firmaUnidad1 } from './fase1';
 import type { ContextoME, DocumentoME, ParcialME, ResultadoME } from './tipos';
 
 const texto = z.string().max(12000).default('');
@@ -374,7 +375,9 @@ export function evaluar3(datos: Fase3Data, ctx: ContextoME): ResultadoME {
         : []),
       {
         titulo: 'Unidad Contratante',
-        lineas: [ctx.unidad, i.analista ? i.analista + ' · ' + i.cargo : ''].filter(Boolean),
+        lineas: [...firmaUnidad1(ctx), i.analista ? i.analista + ' · ' + i.cargo : ''].filter(
+          Boolean,
+        ),
       },
     ],
   });

@@ -104,6 +104,7 @@ export interface ContextoME {
   ente: string;
   autoridad: string;
   unidad: string;
+  unidadContratante?: { nombre: string; responsable: string; cargo: string; cedula: string };
   fechas: Record<string, string>;
   instrumento: InstrumentoME;
   proveedores: ProveedorME[];

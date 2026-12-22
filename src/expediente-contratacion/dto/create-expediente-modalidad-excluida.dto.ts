@@ -7,6 +7,7 @@ import {
   IsString,
   IsOptional,
   IsDateString,
+  IsUUID,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { TipoContratacion } from '@prisma/client';
@@ -42,6 +43,11 @@ export class CreateExpedienteModalidadExcluidaDto {
   @IsNumber()
   @IsPositive()
   valorUcauBase: number;
+
+  @ApiPropertyOptional({ description: 'ID de la Unidad Contratante; debe ser del mismo ente' })
+  @IsUUID()
+  @IsOptional()
+  unidadContratanteId?: string;
 
   @ApiPropertyOptional({ description: 'Lo que vale 1 UCAU en Bs.', example: 40 })
   @IsNumber()

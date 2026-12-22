@@ -8,6 +8,7 @@ import {
   IsOptional,
   IsDateString,
   IsBoolean,
+  IsUUID,
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { TipoContratacion, ModalidadSeleccion } from '@prisma/client';
@@ -82,6 +83,11 @@ export class UpdateExpedienteGeneralDto {
   @IsString()
   @IsOptional()
   unidadUsuariaId?: string;
+
+  @ApiPropertyOptional({ description: 'ID de la Unidad Contratante; debe ser del mismo ente' })
+  @IsUUID()
+  @IsOptional()
+  unidadContratanteId?: string;
 
   @ApiPropertyOptional({
     description:

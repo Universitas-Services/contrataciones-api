@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { firmaUnidad1 } from './fase1';
 import type {
   ContextoME,
   DocumentoME,
@@ -489,10 +490,7 @@ export function evaluar2(datos: Fase2Data, ctx: ContextoME): ResultadoME {
           ],
         },
         ...panel.filas.map((f) => seccionLegal(f, ctx)),
-        {
-          titulo: 'Unidad Contratante',
-          lineas: ['Firma y sello ___________________________________'],
-        },
+        { titulo: 'Unidad Contratante', lineas: firmaUnidad1(ctx) },
       ],
     });
   if (!panel.errorInforme && !panel.errorActa)
@@ -548,10 +546,7 @@ export function evaluar2(datos: Fase2Data, ctx: ContextoME): ResultadoME {
         secciones: [
           { titulo: `Acta n.º ${d.codigo} del ${d.fecha}`, lineas: [d.causal, d.motivacion] },
           { titulo: 'Acción administrativa recomendada', lineas: [d.accion, d.instrucciones] },
-          {
-            titulo: 'Unidad Contratante',
-            lineas: ['Firma y sello ___________________________________'],
-          },
+          { titulo: 'Unidad Contratante', lineas: firmaUnidad1(ctx) },
         ],
       });
     return { errores, documentos, desierto: !errores.length };
