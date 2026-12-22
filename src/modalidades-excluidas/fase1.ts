@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { leerTextoRico, limpiarTextoRico, textoDeRico } from '../common/utils/texto-rico.util';
+import { parrafoCrs, parrafoGarantias } from './clausulas-condicionales';
+import { resolverMarcas } from './marcas';
 import type {
   ContextoME,
   ResultadoME,
@@ -23,6 +26,21 @@ export const cantidadME = z
   .nonnegative()
   .max(1e9)
   .refine((n) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-4, 'Hasta dos decimales');
+/** Texto con formato de una cláusula. Es opcional: sin él vale el texto plano. */
+export const htmlME = z.string().max(90000).optional();
+/** Si llega el HTML se guarda limpio y el texto plano sale de él, para que no se contradigan. */
+export function conFormatoME<T extends { texto: string; html?: string }>(c: T): T {
+  if (!c.html?.trim()) {
+    const plano = { ...c };
+    delete plano.html;
+    return plano;
+  }
+  const html = limpiarTextoRico(c.html);
+  return { ...c, html, texto: textoDeRico(html) };
+}
+/** Cuerpo de una cláusula para el documento: con formato si lo tiene. */
+export const cuerpoME = (c: { texto: string; html?: string }) =>
+  c.html ? { lineas: [], ricas: leerTextoRico(c.html) } : { lineas: c.texto.split('\n') };
 const pct = z.number().min(0).max(100).default(0);
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
 const perfil = z.enum(['PRIVADO', 'NATURAL', 'PUBLICO']);
@@ -205,11 +223,14 @@ export const esquema1 = z.object({
   anexos: z.array(z.string().trim().min(1).max(255)).max(100).default([]),
   clausulas: z
     .array(
-      z.object({
-        titulo: texto(255),
-        texto: texto(30000),
-        alcance: z.enum(['EXPEDIENTE', 'MODALIDAD', 'TODAS']),
-      }),
+      z
+        .object({
+          titulo: texto(255),
+          texto: texto(30000),
+          html: htmlME,
+          alcance: z.enum(['EXPEDIENTE', 'MODALIDAD', 'TODAS']),
+        })
+        .transform(conFormatoME),
     )
     .max(200)
     .default([]),
@@ -870,6 +891,29 @@ export function avance1(d: Fase1Data, ctx: ContextoME) {
     invitar: aplica.every(listo) && !errorProv,
   };
 }
+/** Las cláusulas con lo que ya se sabe del expediente; lo del adjudicatario lo pone la Fase 4. */
+function clausulas1(d: Fase1Data, ctx: ContextoME) {
+  const valores = {
+    OBJETO: ctx.objeto,
+    EXPEDIENTE: ctx.codigo,
+    ENTE: ctx.ente,
+    AUTORIDAD: ctx.autoridad,
+    UNIDAD_USUARIA: ctx.unidad,
+    UNIDAD_CONTRATANTE: ctx.unidadContratante?.nombre,
+    NUMERAL: String(numeral1(ctx) || ''),
+    FORMA_DE_PAGO: d.pago.trim().replace(/\.+$/, ''),
+    SUPERVISION: d.supervision.trim(),
+    PENALIDAD_DIARIA: d.penalidad ? numeroTexto(d.penalidad) : '',
+    MONEDA: d.moneda,
+    GARANTIAS_CONTRACTUALES: parrafoGarantias(d, garantias1(d, ctx).length > 0, ctx.objeto),
+    COMPROMISO_DE_RESPONSABILIDAD_SOCIAL: parrafoCrs(d),
+  };
+  return d.clausulas.map((c) => ({
+    ...c,
+    texto: resolverMarcas(c.texto, valores),
+    ...(c.html && { html: resolverMarcas(c.html, valores, true) }),
+  }));
+}
 export function resumen1(d: Fase1Data, ctx: ContextoME): ParcialME {
   const rnc = !omitido1(7, d, ctx);
   const publica = exentoPublico(d);
@@ -910,7 +954,7 @@ export function resumen1(d: Fase1Data, ctx: ContextoME): ParcialME {
           montoResponsabilidadCivil: d.civil ? d.montoCivil : null,
         }
       : undefined,
-    clausulas: d.instrumento === 'CONTRATO' ? d.clausulas : [],
+    clausulas: d.instrumento === 'CONTRATO' ? clausulas1(d, ctx) : [],
     actividades: {
       proyectoObras: !!d.proyectoObras,
       numeroProyecto: d.proyectoObras ? d.numeroProyecto : '',
@@ -979,10 +1023,9 @@ export function textoCampo1<T>(campo: Campo1<T>, datos: T) {
   return campo.titulo + ' — ' + texto;
 }
 export const cantidadTexto = (n: number) => n.toLocaleString('es-VE', { maximumFractionDigits: 2 });
-const moneda1 = (d: Fase1Data, n: number) =>
-  d.moneda +
-  ' ' +
+const numeroTexto = (n: number) =>
   n.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const moneda1 = (d: Fase1Data, n: number) => d.moneda + ' ' + numeroTexto(n);
 export function evaluar1(d: Fase1Data, ctx: ContextoME): ResultadoME {
   const { listo, aplica, errorProv, aptos, invitar } = avance1(d, ctx);
   const documentos: DocumentoME[] = [],
@@ -1033,21 +1076,10 @@ export function evaluar1(d: Fase1Data, ctx: ContextoME): ResultadoME {
   const seleccion = d.proveedores.map((p) =>
     seccion(p.nombre, ...camposProveedor(p).map((c) => textoCampo1(c, p))),
   );
-  const valores: Record<string, string> = {
-    OBJETO: ctx.objeto,
-    EXPEDIENTE: ctx.codigo,
-    ENTE: ctx.ente,
-    AUTORIDAD: ctx.autoridad,
-  };
-  const modelo = d.clausulas.map((r, i) =>
-    seccion(
-      `${i + 1}. ${r.titulo}`,
-      r.texto.replace(/\[([^\]]+)\]|\{([^{}]+)\}/g, (original: string, a: string, b: string) => {
-        const key = (a || b).toUpperCase().replace(/_ME$/, '');
-        return Object.hasOwn(valores, key) ? valores[key] : original;
-      }),
-    ),
-  );
+  const modelo = clausulas1(d, ctx).map((r, i) => ({
+    titulo: `${i + 1}. ${r.titulo}`,
+    ...cuerpoME(r),
+  }));
   const matriz = (titulo: string, clave: Matriz1) =>
     seccion(
       titulo,

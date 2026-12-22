@@ -1,4 +1,5 @@
 import { marcasDeDirecta, pildorasAMarcas } from '../formalizacion-fase4/pildoras.util';
+import { marcasDeExcluida, sinMarcasDeExcluida } from '../modalidades-excluidas/marcas';
 import {
   Injectable,
   NotFoundException,
@@ -27,9 +28,11 @@ export class ClausulasEnteService {
    * se colara uno inválido, el documento final saldría con el corchete crudo
    * sin que nadie lo note.
    */
-  private assertTokensValidos(cuerpo?: string) {
+  private assertTokensValidos(cuerpo: string | undefined, excluidas: boolean) {
     if (!cuerpo) return;
-    const resultado = this.tokens.validar(cuerpo);
+    const marcas = pildorasAMarcas(cuerpo);
+    // Las marcas propias de Modalidades Excluidas no están en el catálogo de CA y CD.
+    const resultado = this.tokens.validar(excluidas ? sinMarcasDeExcluida(marcas) : marcas);
     if (!resultado.valido) {
       throw new BadRequestException({
         message: 'La cláusula contiene datos entre corchetes que no existen.',
@@ -110,7 +113,9 @@ export class ClausulasEnteService {
         const clausula = this.formatear(c);
         return modalidad === 'CONTRATACION_DIRECTA'
           ? { ...clausula, cuerpo: marcasDeDirecta(clausula.cuerpo) }
-          : clausula;
+          : modalidad === 'MODALIDADES_EXCLUIDAS'
+            ? { ...clausula, cuerpo: marcasDeExcluida(clausula.cuerpo) }
+            : clausula;
       }),
       meta: { total, page, lastPage: Math.ceil(total / limit) },
     };
@@ -122,7 +127,7 @@ export class ClausulasEnteService {
   }
 
   async create(enteId: string, dto: CreateClausulaDto, user: UsuarioActual) {
-    this.assertTokensValidos(dto.cuerpo && pildorasAMarcas(dto.cuerpo));
+    this.assertTokensValidos(dto.cuerpo, dto.modalidad === 'MODALIDADES_EXCLUIDAS');
 
     this.assertAccesoEnte(enteId, user);
 
@@ -141,9 +146,11 @@ export class ClausulasEnteService {
   }
 
   async update(id: string, dto: UpdateClausulaDto, user: UsuarioActual) {
-    this.assertTokensValidos(dto.cuerpo && pildorasAMarcas(dto.cuerpo));
-
-    await this.obtener(id, user);
+    const actual = await this.obtener(id, user);
+    this.assertTokensValidos(
+      dto.cuerpo,
+      (dto.modalidad ?? actual.modalidad) === 'MODALIDADES_EXCLUIDAS',
+    );
 
     const clausula = await this.prisma.clausulaBibliotecaEnte.update({
       where: { id },

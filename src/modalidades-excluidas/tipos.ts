@@ -1,3 +1,5 @@
+import type { ParrafoRico } from '../common/utils/texto-rico.util';
+
 export type InstrumentoME = 'CONTRATO' | 'ORDEN_COMPRA' | 'ORDEN_SERVICIO';
 export interface ProveedorME {
   id: string;
@@ -55,6 +57,8 @@ export interface AdjudicacionME {
 export interface ClausulaME {
   titulo: string;
   texto: string;
+  /** El mismo texto con negritas, cursivas, subrayado y viñetas; manda sobre `texto`. */
+  html?: string;
   alcance: 'EXPEDIENTE' | 'MODALIDAD' | 'TODAS';
 }
 export interface ContextoME {
@@ -140,7 +144,7 @@ export type ParcialME = Partial<ContextoME>;
 export interface DocumentoME {
   clave: string;
   titulo: string;
-  secciones: { titulo: string; lineas: string[] }[];
+  secciones: { titulo: string; lineas: string[]; ricas?: ParrafoRico[] }[];
 }
 export interface ResultadoME {
   errores: string[];

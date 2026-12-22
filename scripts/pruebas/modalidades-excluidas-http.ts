@@ -311,8 +311,23 @@ async function recorrido() {
       d.clausulas.push({
         titulo: borrador.codigoNomenclatura,
         texto: 'Condiciones para el ente',
+        html: '<p>Condiciones <strong>para [OBJETO]</strong></p><ul><li><p>Primera</p></li></ul>',
         alcance: 'MODALIDAD',
       });
+      const catalogo = await http<{ data: { titulo: string; cuerpo: string }[] }>(
+        'GET',
+        '/biblioteca/clausulas-genericas?modalidad=MODALIDADES_EXCLUIDAS&limit=100',
+      );
+      assert.equal(catalogo.data.length, 22);
+      assert(!/[{}]/.test(JSON.stringify(catalogo.data.map((c) => c.cuerpo))));
+      assert.equal(new Set(catalogo.data.map((c) => c.titulo)).size, 22);
+      d.clausulas.push(
+        ...catalogo.data.map((c) => ({
+          titulo: c.titulo,
+          texto: c.cuerpo,
+          alcance: 'EXPEDIENTE' as const,
+        })),
+      );
     }
     if (caso === 'rechazado') {
       await guardar(1, uno.revision, { ...d, decision: 'NO_AUTORIZADO' }, false);
@@ -340,8 +355,23 @@ async function recorrido() {
     );
     assert.equal((await http<Buffer>('GET', doc + 'pdf')).subarray(0, 5).toString(), '%PDF-');
     if (caso === 'contrato') {
-      const consulta = await http<{ biblioteca: { titulo: string }[] }>('GET', ruta(1));
-      assert(consulta.biblioteca.some((c) => c.titulo === borrador.codigoNomenclatura));
+      const consulta = await http<{ biblioteca: { titulo: string; html: string }[] }>(
+        'GET',
+        ruta(1),
+      );
+      // Guardada con su marca y su formato, no con los datos de este expediente.
+      assert(
+        consulta.biblioteca
+          .find((c) => c.titulo === borrador.codigoNomenclatura)
+          ?.html.includes('<strong>para [OBJETO]</strong>'),
+      );
+      const word = new PizZip(await http<Buffer>('GET', ruta(1) + '/documentos/modelo/docx'))
+        .file('word/document.xml')!
+        .asText();
+      assert(
+        word.includes('<w:b/></w:rPr><w:t xml:space="preserve">para ' + borrador.descripcionObjeto),
+      );
+      assert(word.includes('<w:t>•</w:t>') && word.includes('no se exige la constitución'));
       assert(
         !consulta.biblioteca.some(
           (c) => c.titulo === 'Objeto' && 'texto' in c && c.texto === borrador.descripcionObjeto,

@@ -14,12 +14,15 @@ import {
   FERIADOS_NACIONALES_FIJOS,
   feriadosNacionalesMoviles,
 } from '../common/utils/feriados-nacionales.util';
-import { filtroModalidad } from '../biblioteca/modalidad-catalogo.util';
+import { filtroModalidad, sinGeneralesRepetidas } from '../biblioteca/modalidad-catalogo.util';
+import { comoTextoRico, escaparHtml, textoDeRico } from '../common/utils/texto-rico.util';
 import { nombreArchivoUtf8 } from '../compliance/compliance.util';
 import { MIME_DOCX } from '../contratacion-directa/contratacion-directa.documento';
 import { tipoArchivo } from '../contratacion-directa/contratacion-directa.archivos';
 import { CAUSALES_ME } from './causales';
+import type { Fase1Data } from './fase1';
 import { bloquearFilaME, ESTATUS_CERRADOS_ME } from './ficha';
+import { marcasDeExcluida } from './marcas';
 import { analizar, faseValida, solicitudME, validar, type Analisis } from './reglas';
 import type { ArchivoME, ClausulaME, ContextoME, DocumentoME, ResultadoME } from './tipos';
 
@@ -214,7 +217,11 @@ export class ModalidadesExcluidasService {
   private async biblioteca(enteId: string): Promise<ClausulaME[]> {
     const [genericas, propias] = await Promise.all([
       this.prisma.clausulaGenerica.findMany({
-        where: { deletedAt: null, ...filtroModalidad('MODALIDADES_EXCLUIDAS') },
+        where: {
+          deletedAt: null,
+          ...filtroModalidad('MODALIDADES_EXCLUIDAS'),
+          ...(await sinGeneralesRepetidas(this.prisma, 'MODALIDADES_EXCLUIDAS')),
+        },
         orderBy: [{ orden: 'asc' }, { createdAt: 'asc' }],
       }),
       this.prisma.clausulaBibliotecaEnte.findMany({
@@ -222,24 +229,13 @@ export class ModalidadesExcluidasService {
         orderBy: { updatedAt: 'desc' },
       }),
     ]);
-    const texto = (html: string) =>
-      html
-        .replace(/<\/(p|li)>|<br\s*\/?>/gi, '\n')
-        .replace(/<[^>]+>/g, '')
-        .replace(/&nbsp;/g, ' ')
-        .replace(/&amp;/g, '&')
-        .trim();
+    const clausula = (titulo: string, cuerpo: string): ClausulaME => {
+      const html = comoTextoRico(marcasDeExcluida(cuerpo));
+      return { titulo, texto: textoDeRico(html), html, alcance: 'EXPEDIENTE' };
+    };
     return [
-      ...genericas.map((x) => ({
-        titulo: x.tituloClausulaGenerica,
-        texto: texto(x.cuerpoClausulaGenerica),
-        alcance: 'EXPEDIENTE' as const,
-      })),
-      ...propias.map((x) => ({
-        titulo: x.tituloClausulaBib,
-        texto: texto(x.cuerpoClausulaBib),
-        alcance: 'EXPEDIENTE' as const,
-      })),
+      ...genericas.map((x) => clausula(x.tituloClausulaGenerica, x.cuerpoClausulaGenerica)),
+      ...propias.map((x) => clausula(x.tituloClausulaBib, x.cuerpoClausulaBib)),
     ];
   }
 
@@ -248,11 +244,7 @@ export class ModalidadesExcluidasService {
       if (c.alcance === 'EXPEDIENTE' || !c.titulo.trim() || !c.texto.trim()) continue;
       const modalidad =
         c.alcance === 'TODAS' ? ('GENERAL' as const) : ('MODALIDADES_EXCLUIDAS' as const);
-      const cuerpo = c.texto
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/\n/g, '<br>');
+      const cuerpo = c.html ?? escaparHtml(c.texto).replace(/\n/g, '<br>');
       const datos = { enteId, tituloClausulaBib: c.titulo, cuerpoClausulaBib: cuerpo, modalidad };
       if (
         !(await db.clausulaBibliotecaEnte.findFirst({
@@ -362,8 +354,9 @@ export class ModalidadesExcluidasService {
             sinCambios: true,
           };
         await this.comprobarAdjuntos(db, id, fase, archivos);
-        if (fase === 1)
-          await this.guardarClausulas(db, exp.enteId, resumen.clausulas ?? [], user.id);
+        // A la biblioteca va la cláusula con sus marcas, no con los datos de este expediente.
+        if (fase === 1 && (datos as Fase1Data).instrumento === 'CONTRATO')
+          await this.guardarClausulas(db, exp.enteId, (datos as Fase1Data).clausulas, user.id);
         const finalizado = cerrar && (fase === 4 || !!resultado.desierto);
         const cerrado = finalizado || !!resultado.bloqueo;
         const revision = solicitud.revision + 1;
