@@ -106,11 +106,6 @@ export class DecaimientoService {
         'Solo decae la adjudicación de un oferente con adjudicación vigente.',
       );
     }
-    if (!infractor.puedeDeclararDecaimiento) {
-      throw new ConflictException(
-        'El contrato de este oferente ya fue generado: corresponde la rescisión, no el decaimiento.',
-      );
-    }
 
     const ultimo = await this.prisma.decaimientoFase4.findFirst({
       where: { expedienteId },

@@ -330,10 +330,8 @@ export class FormalizacionFase4Service {
                 estaDesactualizado: e.contratoFase4.documento?.estaDesactualizado ?? false,
               }
             : null,
-          // En Directa, con el contrato generado ya no procede el decaimiento sino la rescisión.
-          puedeDeclararDecaimiento:
-            estatus === 'ADJUDICADO' &&
-            !(expediente.esDirecta && e.contratoFase4?.estado === 'GENERADO'),
+          // También con el contrato generado, que aún no está suscrito (QA 17-12).
+          puedeDeclararDecaimiento: estatus === 'ADJUDICADO',
           ...(expediente.esDirecta && {
             renglones: (dictamenesDirecta[e.id]?.adjudicado
               ? (dictamenesDirecta[e.id]?.itemIds ?? [])
