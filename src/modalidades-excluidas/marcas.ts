@@ -47,13 +47,14 @@ const conocidas = new Set(Object.values(DATOS));
 /** Coloca los valores conocidos. Lo pendiente queda como marca, con el nombre que lee el editor. */
 export function resolverMarcas(
   texto: string,
-  valores: Record<string, string | null | undefined>,
+  valores: Record<string, string | number | null | undefined>,
   html = false,
 ) {
   return texto.replace(MARCA, (original: string, a: string, b: string) => {
     const clave = dato(a || b);
     const valor = Object.hasOwn(valores, clave) ? valores[clave] : '';
-    if (valor) return html ? escaparHtml(valor).replace(/\n/g, '<br>') : valor;
+    if (typeof valor === 'string' && valor)
+      return html ? escaparHtml(valor).replace(/\n/g, '<br>') : valor;
     return conocidas.has(clave) ? '[' + clave.replace(/_/g, ' ') + ']' : original;
   });
 }

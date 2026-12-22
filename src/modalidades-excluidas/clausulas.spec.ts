@@ -48,8 +48,11 @@ describe('cláusulas de Modalidades Excluidas', () => {
   });
   it('coloca los datos del expediente y conserva lo que falta', () => {
     expect(con({}, catalogo[0].cuerpo)).toMatch(/la asesoría & apoyo,.*Numeral 1 de.*N° ME-001,/);
-    expect(con({}, '[EVENTO INICIO PLAZO] {nom_unidad_usuaria} [nota]')).toBe(
-      '[EVENTO INICIO PLAZO] Unidad técnica [nota]',
+    expect(con({ evento: 'ACTA' }, '[FECHA FIN VIGENCIA] {nom_unidad_usuaria} [nota]')).toBe(
+      '[FECHA FIN VIGENCIA] Unidad técnica [nota]',
+    );
+    expect(con({ evento: 'ACTA' }, 'desde [EVENTO INICIO PLAZO]')).toBe(
+      'desde la suscripción del acta de inicio de ejecución',
     );
   });
   it('arma las garantías y el CRS según lo marcado', () => {

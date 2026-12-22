@@ -280,7 +280,126 @@ describe('Formalización por lote de modalidades excluidas', () => {
     datos.lotes[0].certificado.causal = 'GARANTIAS';
     expect(evaluar4(datos, ctx).errores.join()).toMatch(/no se le exigen/);
     ctx.garantias = ['Fiel cumplimiento (20 %)'];
+    // Sin plazo en la fase 1 no se supone ninguno.
+    expect(evaluar4(datos, ctx).errores.join()).toMatch(/plazo de formalización/);
+    ctx.condiciones = { diasHabiles: true, diasGarantias: 5, diasFirma: 8 } as never;
     expect(evaluar4(datos, ctx).errores.join()).toMatch(/posterior/);
+  });
+  it('no supone el canal, pide la comunicación si existe e imprime los textos del documento', () => {
+    const ctx = formalizar(),
+      datos = ejemplo4Decaimiento(ctx),
+      c = datos.lotes[0].certificado;
+    ctx.condiciones = { diasHabiles: false, diasGarantias: 5, diasFirma: 8 } as never;
+    expect(
+      esquema4.parse({ lotes: [{ proveedorId: 'p' }] }).lotes[0].certificado,
+    ).not.toHaveProperty('canal');
+    const { canal } = c;
+    delete c.canal;
+    expect(evaluar4(datos, ctx).errores.join()).toMatch(/canal/);
+    c.canal = canal;
+    c.existeComunicacion = true;
+    expect(evaluar4(datos, ctx).errores.join()).toMatch(/comunicación/);
+    c.refComunicacion = 'Carta 12 del 17-12.';
+    const { errores, documentos } = evaluar4(datos, ctx);
+    expect(errores).toEqual([]);
+    expect(documentos.map((d) => d.titulo.split(' · ')[0])).toEqual([
+      '4.2 Certificación Administrativa de Incumplimiento de Formalización',
+      '4.3 Resolución Motivada de Decaimiento de Adjudicación Directa y Terminación del Procedimiento',
+      '4.4 Oficio de Notificación de Decaimiento y Cierre del Expediente',
+    ]);
+    const [certificacion, resolucion, oficio] = documentos.map((d) => JSON.stringify(d));
+    expect(certificacion).toContain('Entrega presencial / física con acuse firmado y sellado');
+    expect(certificacion).toContain('posterior a la adjudicación directa');
+    expect(certificacion).toContain('plazo de formalización · 2026-12-25 (8 días continuos)');
+    for (const doc of [certificacion, resolucion]) expect(doc).toContain('Carta 12 del 17-12.');
+    expect(oficio).toContain('Art. 94 LOPA');
+  });
+  it('lleva a la fase 4 el carácter y los datos de cada adjudicatario', () => {
+    const { ctx, d } = parcial(1);
+    Object.assign(ctx.proveedores[0], { direccion: 'Calle 1', representante: 'Ana Pérez' });
+    ctx.garantias = ['Fiel cumplimiento (20 %)'];
+    ctx.garantiasExigidas = {
+      fielCumplimiento: 20,
+      retencionFielCumplimiento: false,
+      laboral: null,
+      retencionLaboral: false,
+      mantenimiento: null,
+      anticipo: null,
+      responsabilidadCivil: null,
+      montoResponsabilidadCivil: null,
+    };
+    expect(resumen3(d, ctx)).toMatchObject({
+      caracter: 'PARCIAL',
+      adjudicaciones: [
+        {
+          domicilio: 'Calle 1',
+          representante: 'Ana Pérez',
+          base: 50,
+          tributos: 8,
+          total: 58,
+          montosGarantias: { fielCumplimiento: 11.6 },
+          garantias: [expect.stringContaining('Bs. 11,60')],
+        },
+      ],
+    });
+  });
+  it('el contrato no exige fecha y completa las marcas del modelo que conoce', () => {
+    const ctx = formalizar(),
+      datos = ejemplo4Generado(ctx),
+      l = datos.lotes[0];
+    l.fecha = '';
+    l.clausulas[0].texto =
+      '[MONTO CONTRATO EN LETRAS] (Bs. [MONTO CONTRATO EN NUMEROS]) [PARTIDAS PRESUPUESTARIAS] [PLAZO EJECUCION DIAS] {nom_ente_contratante}';
+    const { errores, documentos } = evaluar4(datos, ctx);
+    expect(errores).toEqual([]);
+    expect(documentos[0].titulo).toContain('4.1A Contrato Definitivo / Convenio');
+    expect(JSON.stringify(documentos)).toContain(
+      'CINCUENTA Y OCHO BOLÍVARES CON 00/100 (Bs. 58,00) 403.01.01.00 15 Ente',
+    );
+    l.fecha = '2026-12-01';
+    expect(evaluar4(datos, ctx).errores.join()).toMatch(/anterior a la notificación/);
+  });
+  it('la orden ajusta precio, cantidad, IVA y descripción sin cambiar el total adjudicado', () => {
+    const ctx = {
+      ...formalizar(),
+      instrumento: 'ORDEN_COMPRA' as const,
+      fechaResolucion: '2026-12-15',
+      fechaNotificacion: '2026-12-18',
+    };
+    ctx.renglones = [
+      { ...ctx.renglones[0], partida: '403.01.01.00' },
+      { ...ctx.renglones[0], id: 's' },
+    ];
+    ctx.adjudicaciones = [
+      {
+        ...ctx.adjudicaciones[0],
+        total: 266,
+        tributos: 16,
+        renglones: [
+          { id: 'r', cantidad: 1, precio: 100 },
+          { id: 's', cantidad: 3, precio: 50 },
+        ],
+      },
+    ];
+    const datos = ejemplo4Generado(ctx),
+      l = datos.lotes[0];
+    l.lineas = [
+      { id: 'r', cantidad: 2.5, precio: 40, tributos: 16, iva: 16, descripcion: 'Papel carta' },
+      { id: 's', precio: 50, tributos: 0, iva: 0 },
+    ];
+    l.fecha = '2026-12-16';
+    const { errores, documentos } = evaluar4(datos, ctx);
+    expect(errores).toEqual([]);
+    const texto = JSON.stringify(documentos);
+    expect(texto).toContain(
+      'Papel carta · Partida 403.01.01.00 · 2,5 Unidad × Bs. 40,00 · IVA 16 %',
+    );
+    expect(texto).toContain('Base Bs. 250,00 · IVA Bs. 16,00 · Total Bs. 266,00');
+    l.lineas[0].cantidad = 3;
+    expect(evaluar4(datos, ctx).errores.join()).toMatch(/coincidir/);
+    l.lineas[0].cantidad = 2.5;
+    l.fecha = '2026-12-14';
+    expect(evaluar4(datos, ctx).errores.join()).toMatch(/posterior a la resolución/);
   });
   it('certifica, resuelve y cierra por decaimiento sin readjudicar', () => {
     const ctx = formalizar(),

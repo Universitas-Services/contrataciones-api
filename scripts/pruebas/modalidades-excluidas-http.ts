@@ -430,6 +430,7 @@ async function recorrido() {
       await guardar(3, tres.revision, adjudicar, true);
       const cuatro = await leer(4);
       const { ctx } = cuatro;
+      assert.equal(ctx.caracter, 'PARCIAL');
       assert.deepEqual(
         ctx.adjudicaciones.map((a) => [a.proveedorId, a.renglones[0].cantidad, a.total]),
         [
@@ -549,7 +550,14 @@ async function recorrido() {
     const decae = caso === 'decaimiento';
     const previo = decae ? ejemplo4Certificado(cuatro.ctx) : ejemplo4Generado(cuatro.ctx);
     const cierre = decae ? ejemplo4Decaimiento(cuatro.ctx) : previo;
-    if (decae) await guardar(4, cuatro.revision, cierre, true, 409);
+    if (decae) {
+      await guardar(4, cuatro.revision, cierre, true, 409);
+      const sinCanal = structuredClone(previo);
+      delete sinCanal.lotes[0].certificado.canal;
+      await guardar(4, cuatro.revision, sinCanal, false, 409);
+    }
+    // El contrato se guarda sin fecha: se escribe a mano al firmar.
+    if (caso === 'contrato') previo.lotes[0].fecha = '';
     const generado = await guardar(4, cuatro.revision, previo, false);
     assert(!generado.finalizado);
     const fin = await guardar(4, generado.revision, cierre, true);

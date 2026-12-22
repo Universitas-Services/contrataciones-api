@@ -1,5 +1,5 @@
 import type { ContextoME } from './tipos';
-import { esquema4, nuevoLote4, type Fase4Data } from './fase4';
+import { canales4, esquema4, nuevoLote4, type Fase4Data } from './fase4';
 
 export function ejemplo4Generado(ctx: ContextoME): Fase4Data {
   return esquema4.parse({
@@ -32,6 +32,7 @@ export function ejemplo4Certificado(ctx: ContextoME): Fase4Data {
       certificado: {
         codigo: 'CERT-' + (i + 1),
         acuse: fecha,
+        canal: canales4[0],
         fecha,
         causal: 'DESISTIMIENTO',
         hechos: 'Desistimiento comunicado por escrito.',

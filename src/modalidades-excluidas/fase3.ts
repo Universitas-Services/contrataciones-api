@@ -300,6 +300,8 @@ export const ordinales3 = (lineas: string[]) =>
   lineas
     .filter(Boolean)
     .map((l, i) => ['PRIMERO', 'SEGUNDO', 'TERCERO', 'CUARTO', 'QUINTO'][i] + '. ' + l);
+export const recursosLopa =
+  'Contra este acto procede el Recurso de Reconsideración dentro de los quince (15) días hábiles siguientes a su notificación (Art. 94 LOPA) y la vía contencioso-administrativa (Art. 32 LOJCA).';
 export const pieAcuse3 = [
   'Recibido por _____________________     C.I. _____________________',
   'Firma y sello _____________________     Fecha y hora _____________________',
@@ -330,6 +332,19 @@ export function garantias3(d: Decision3, ctx: ContextoME) {
         parte(base3(d), condiciones.crs),
     );
   return lineas;
+}
+
+function montosGarantias3(d: Decision3, ctx: ContextoME) {
+  const g = garantia3(ctx, d.proveedorId).length ? ctx.garantiasExigidas : undefined;
+  const parte = (sobre: number, porcentaje: number | null) =>
+    porcentaje === null ? undefined : redondear3((sobre * porcentaje) / 100);
+  return (
+    g && {
+      fielCumplimiento: parte(total3(d), g.fielCumplimiento),
+      laboral: parte(d.manoObra, g.laboral),
+      anticipo: parte(base3(d), g.anticipo),
+    }
+  );
 }
 
 export function evaluar3(datos: Fase3Data, ctx: ContextoME): ResultadoME {
@@ -527,6 +542,7 @@ export function evaluar3(datos: Fase3Data, ctx: ContextoME): ResultadoME {
           ].filter(Boolean),
         },
         lotes[k],
+        { titulo: 'Recursos', lineas: [recursosLopa] },
         { titulo: 'Acuse de recibo', lineas: pieAcuse3 },
       ],
     });
@@ -540,8 +556,13 @@ export function resumen3(datos: Fase3Data, ctx: ContextoME): ParcialME {
       .filter((d) => ofertas3(ctx).some((o) => o.proveedorId === d.proveedorId))
       .map((d) => ({
         proveedorId: d.proveedorId,
+        domicilio: ctx.proveedores.find((p) => p.id === d.proveedorId)?.direccion,
+        representante: ctx.proveedores.find((p) => p.id === d.proveedorId)?.representante,
         renglones: d.renglones,
+        base: base3(d),
         total: total3(d),
+        garantias: garantias3(d, ctx),
+        montosGarantias: montosGarantias3(d, ctx),
         tributos: d.tributos,
         cedula: cedula3(d, ctx),
         partidas: d.partidas,
@@ -551,6 +572,7 @@ export function resumen3(datos: Fase3Data, ctx: ContextoME): ParcialME {
           : '',
         notificacion: oficio3(datos, d.proveedorId),
       })),
+    caracter: datos.caracter,
     cdp: datos.informe.cdp,
     resolucion: datos.resolucion.codigo,
     fechaResolucion: datos.resolucion.fecha,

@@ -18,6 +18,7 @@ export interface RenglonME {
   cantidad: number;
   unidad: string;
   precio: number;
+  partida?: string;
   /** Alícuota de IVA del presupuesto base: 16, 8 o 0. */
   alicuotaIva?: number;
 }
@@ -52,7 +53,15 @@ export interface AdjudicacionME {
   notificacion?: string;
   tributos?: number;
   proveedorId: string;
+  /** Domicilio y representante legal del adjudicatario, para los documentos de la fase 4. */
+  domicilio?: string;
+  representante?: string;
+  /** Total sin tributos. */
+  base?: number;
   total: number;
+  /** Garantías y CRS exigidos a este adjudicatario, con su monto. */
+  garantias?: string[];
+  montosGarantias?: { fielCumplimiento?: number; laboral?: number; anticipo?: number };
   renglones: { id: string; cantidad: number; precio: number }[];
 }
 export interface ClausulaME {
@@ -68,6 +77,8 @@ export interface ContextoME {
   enteId: string;
   valorUcauBase: number;
   feriados?: string[];
+  /** Carácter de la adjudicación elegido en la fase 3. */
+  caracter?: 'TOTAL' | 'PARCIAL';
   resolucion?: string;
   fechaResolucion?: string;
   fechaNotificacion?: string;

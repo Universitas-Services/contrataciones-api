@@ -891,6 +891,11 @@ export function avance1(d: Fase1Data, ctx: ContextoME) {
     invitar: aplica.every(listo) && !errorProv,
   };
 }
+const eventos1 = {
+  FIRMA: 'la firma del instrumento',
+  ACTA: 'la suscripción del acta de inicio de ejecución',
+  ANTICIPO: 'el pago efectivo del anticipo',
+};
 /** Las cláusulas con lo que ya se sabe del expediente; lo del adjudicatario lo pone la Fase 4. */
 function clausulas1(d: Fase1Data, ctx: ContextoME) {
   const valores = {
@@ -903,6 +908,7 @@ function clausulas1(d: Fase1Data, ctx: ContextoME) {
     NUMERAL: String(numeral1(ctx) || ''),
     FORMA_DE_PAGO: d.pago.trim().replace(/\.+$/, ''),
     SUPERVISION: d.supervision.trim(),
+    EVENTO_INICIO_PLAZO: d.evento === 'OTRO' ? d.otroEvento.trim() : d.evento && eventos1[d.evento],
     PENALIDAD_DIARIA: d.penalidad ? numeroTexto(d.penalidad) : '',
     MONEDA: d.moneda,
     GARANTIAS_CONTRACTUALES: parrafoGarantias(d, garantias1(d, ctx).length > 0, ctx.objeto),
