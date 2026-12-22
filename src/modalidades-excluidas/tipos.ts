@@ -127,8 +127,10 @@ export interface ResultadoME {
   documentos: DocumentoME[];
   bloqueo?: string;
   desierto?: boolean;
+  /** Fase 4: todos los lotes adjudicados decayeron. */
   decaimiento?: boolean;
-  firmado?: boolean;
+  /** Fase 4: al menos un lote tiene su contrato u orden generado. */
+  formalizado?: boolean;
 }
 export interface ArchivoME {
   id: string;

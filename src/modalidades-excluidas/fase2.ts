@@ -139,7 +139,8 @@ export const esquema2 = z.object({
   fallido: z
     .object({
       ...cabecera,
-      confirmado: bandera,
+      // Sin valor por defecto: confirmar cierra el expediente y no se revierte.
+      confirmado: z.boolean().optional(),
       causal: z.enum(['', ...causales]).default(''),
       motivacion: texto,
       accion: z.enum(['', ...acciones]).default(''),

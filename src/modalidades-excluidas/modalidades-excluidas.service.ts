@@ -19,9 +19,9 @@ import { nombreArchivoUtf8 } from '../compliance/compliance.util';
 import { MIME_DOCX } from '../contratacion-directa/contratacion-directa.documento';
 import { tipoArchivo } from '../contratacion-directa/contratacion-directa.archivos';
 import { CAUSALES_ME } from './causales';
-import { bloquearFilaME } from './ficha';
-import { analizar, faseValida, solicitudME, validar } from './reglas';
-import type { ArchivoME, ClausulaME, ContextoME, DocumentoME } from './tipos';
+import { bloquearFilaME, ESTATUS_CERRADOS_ME } from './ficha';
+import { analizar, faseValida, solicitudME, validar, type Analisis } from './reglas';
+import type { ArchivoME, ClausulaME, ContextoME, DocumentoME, ResultadoME } from './tipos';
 
 type DB = Prisma.TransactionClient;
 const incluir = {
@@ -37,11 +37,35 @@ const incluir = {
 type Expediente = Prisma.ExpedienteContratacionGetPayload<{ include: typeof incluir }>;
 const json = (v: unknown) => JSON.parse(JSON.stringify(v)) as Prisma.InputJsonValue;
 const dia = (d: Date | null | undefined) => d?.toISOString().slice(0, 10) ?? '';
-const editable = (exp: Expediente, fase: number) =>
+/** Todo es editable hasta cerrar el expediente; las fases no se sellan. */
+const editable = (exp: Expediente) =>
   !exp.flujoMe?.bloqueo &&
   !exp.flujoMe?.finalizado &&
-  (!exp.flujoMe?.sellada || fase === 4) &&
-  !['ANULADO', 'DESIERTO', 'CONTRATADO', 'CERRADO'].includes(exp.estatusProceso);
+  !ESTATUS_CERRADOS_ME.includes(exp.estatusProceso);
+/** Cada fase con el contexto que recibe de las anteriores. */
+type Pasos = Map<number, { ctx: ContextoME; analisis: Analisis }>;
+const incompletas = (pasos: Pasos, hasta: number) =>
+  [...pasos]
+    .filter(([fase, p]) => fase < hasta && p.analisis.resultado.errores.length > 0)
+    .map(([fase]) => fase);
+function exigirCompletas(fases: number[]) {
+  if (fases.length)
+    throw new ConflictException(
+      'Complete la fase ' +
+        fases.join(' y la fase ') +
+        ': se editó y le faltan datos. Sus documentos no se emiten hasta corregirla.',
+    );
+}
+function motivoCierre(fase: number, r: ResultadoME) {
+  if (r.bloqueo) return r.bloqueo;
+  if (fase === 2) return 'CERRADO_FALLIDO_FASE2';
+  return r.decaimiento ? 'CERRADO_DECAIMIENTO_FASE4' : 'EXPEDIENTE_EN_EJECUCION';
+}
+function estatusME(cerrado: boolean, faseActual: number, formalizado?: boolean): EstatusProceso {
+  if (cerrado) return 'CERRADO';
+  if (faseActual === 4) return formalizado ? 'CONTRATADO' : 'ADJUDICADO';
+  return faseActual >= 2 ? 'EN_EVALUACION' : 'EN_PREPARACION';
+}
 
 function conEncabezado(ctx: ContextoME, documentos: DocumentoME[]): DocumentoME[] {
   const numeral = CAUSALES_ME.findIndex((c) => c === ctx.causal) + 1;
@@ -92,22 +116,20 @@ export class ModalidadesExcluidasService {
     }
     if (fase > (exp.flujoMe?.faseActual ?? 1))
       throw new ConflictException('Complete las fases anteriores antes de continuar.');
-    if (escribir && !editable(exp, fase))
-      throw new ConflictException('Solo puede consultar esta fase.');
+    if (escribir && !editable(exp))
+      throw new ConflictException('El expediente está cerrado. Solo puede consultar esta fase.');
     return exp;
   }
 
-  private async contexto(exp: Expediente, fase: number): Promise<ContextoME> {
-    const estado = exp.flujoMe?.fases.find((f) => f.fase === fase);
-    if ((estado?.cerradaAt || (fase === 4 && exp.flujoMe?.sellada)) && estado?.contexto)
-      return estado.contexto as unknown as ContextoME;
+  /** Lo que la ficha aporta a la primera fase. */
+  private async contextoFicha(exp: Expediente): Promise<ContextoME> {
     const c = exp.cronograma;
     const anio = c?.fechaLlamadoParticipar?.getUTCFullYear() ?? new Date().getUTCFullYear();
     const feriados = await this.calendario.getDiasNoLaborablesParaCalculo(exp.enteId);
     const autoridad = exp.autoridadFirmaComoDelegado
       ? exp.autoridad?.nombreCompletoDelegado
       : exp.autoridad?.nombreCompletoAutoridad;
-    const ctx: ContextoME = {
+    return {
       expedienteId: exp.id,
       enteId: exp.enteId,
       codigo: exp.codigoNomenclatura,
@@ -144,12 +166,39 @@ export class ModalidadesExcluidasService {
       ofertas: [],
       adjudicaciones: [],
     };
-    for (let i = 1; i < fase; i++) {
-      const previa = exp.flujoMe?.fases.find((f) => f.fase === i);
-      if (!previa?.cerradaAt) throw new ConflictException('Debe volver a validar la fase ' + i);
-      Object.assign(ctx, analizar(i, previa.datos, ctx).resumen);
+  }
+
+  /** Recorre las fases guardadas: cada una recibe el resumen de las anteriores. */
+  private recorrer(ficha: ContextoME, datos: Map<number, unknown>): Pasos {
+    const pasos: Pasos = new Map();
+    let ctx = ficha;
+    for (let i = 1; i <= 4 && datos.has(i); i++) {
+      const analisis = analizar(i, datos.get(i), ctx);
+      pasos.set(i, { ctx, analisis });
+      ctx = { ...ctx, ...analisis.resumen };
     }
-    return ctx;
+    return pasos;
+  }
+
+  private async pasos(exp: Expediente) {
+    const ficha = await this.contextoFicha(exp);
+    const datos = new Map<number, unknown>(
+      exp.flujoMe?.fases.map((f) => [f.fase, f.datos] as const),
+    );
+    return { ficha, datos, pasos: this.recorrer(ficha, datos) };
+  }
+
+  /** El contexto de una fase, con las anteriores tal como están guardadas hoy. */
+  private contexto(exp: Expediente, fase: number, ficha: ContextoME, pasos: Pasos): ContextoME {
+    // Solo un expediente cerrado conserva el contexto con el que se cerró.
+    const estado = exp.flujoMe?.fases.find((f) => f.fase === fase);
+    if ((exp.flujoMe?.finalizado || exp.flujoMe?.bloqueo) && estado?.contexto)
+      return estado.contexto as unknown as ContextoME;
+    for (let i = 1; i < fase; i++)
+      if (!exp.flujoMe?.fases.find((f) => f.fase === i)?.cerradaAt)
+        throw new ConflictException('Complete y cierre la fase ' + i + ' antes de continuar.');
+    const previa = pasos.get(fase - 1);
+    return previa ? { ...previa.ctx, ...previa.analisis.resumen } : ficha;
   }
 
   private async biblioteca(enteId: string): Promise<ClausulaME[]> {
@@ -208,7 +257,8 @@ export class ModalidadesExcluidasService {
   async leer(id: string, fase: number, user: UsuarioActual) {
     const exp = await this.expediente(this.prisma, id, fase, user);
     const fila = exp.flujoMe?.fases.find((f) => f.fase === fase);
-    const ctx = await this.contexto(exp, fase);
+    const { ficha, pasos } = await this.pasos(exp);
+    const ctx = this.contexto(exp, fase, ficha, pasos);
     const incompleta =
       !exp.cronograma ||
       !ctx.autoridad ||
@@ -222,7 +272,11 @@ export class ModalidadesExcluidasService {
       bloqueo: exp.flujoMe?.bloqueo,
       cerrada: !!fila?.cerradaAt,
       finalizado: !!exp.flujoMe?.finalizado,
-      readOnly: !editable(exp, fase) || ['VISUALIZADOR', 'SUPERVISOR'].includes(user.rol),
+      motivoCierre: exp.flujoMe?.motivoCierre ?? null,
+      documentosDesactualizados: fila?.documentosDesactualizados ?? [],
+      // Fases ya cerradas que se editaron y hay que completar para volver a emitir.
+      fasesIncompletas: editable(exp) ? incompletas(pasos, fila?.cerradaAt ? fase + 1 : fase) : [],
+      readOnly: !editable(exp) || ['VISUALIZADOR', 'SUPERVISOR'].includes(user.rol),
       incompleta,
       biblioteca: fase === 1 || fase === 4 ? await this.biblioteca(exp.enteId) : [],
     };
@@ -254,7 +308,8 @@ export class ModalidadesExcluidasService {
           throw new ConflictException(
             'Hay una versión más reciente. Vuelva a cargar la fase antes de guardar.',
           );
-        const ctx = await this.contexto(exp, fase);
+        const { ficha, datos: guardados, pasos: antes } = await this.pasos(exp);
+        const ctx = this.contexto(exp, fase, ficha, antes);
         if (
           !exp.cronograma ||
           !ctx.autoridad ||
@@ -267,7 +322,7 @@ export class ModalidadesExcluidasService {
             'Complete la ficha técnica con su causal del artículo 5, actores y fechas.',
           );
         const previa = flujo?.fases.find((f) => f.fase === fase);
-        const { datos, resultado, resumen, archivos, sellada, caracter } = analizar(
+        const { datos, resultado, resumen, archivos, emite, caracter } = analizar(
           fase,
           solicitud.datos,
           ctx,
@@ -279,10 +334,17 @@ export class ModalidadesExcluidasService {
           throw new BadRequestException(
             'El presupuesto supera el máximo admitido para el expediente.',
           );
-        const cerrar = solicitud.cerrar;
+        // El procedimiento fallido y el último decaimiento cierran al confirmarse.
+        const cerrar =
+          !resultado.bloqueo &&
+          (solicitud.cerrar || !!resultado.desierto || !!resultado.decaimiento);
         if (cerrar && resultado.errores.length)
           throw new BadRequestException(resultado.errores.join(' · '));
-        if (previa && isDeepStrictEqual(previa.datos, json(datos)) && (previa.cerradaAt || !cerrar))
+        if (cerrar || emite || resultado.bloqueo) exigirCompletas(incompletas(antes, fase));
+        const iguales = !!previa && isDeepStrictEqual(previa.datos, json(datos));
+        const regenerar =
+          (cerrar || fase === 4) && !!previa && previa.documentosDesactualizados.length > 0;
+        if (iguales && !regenerar && (previa.cerradaAt || !cerrar))
           return {
             revision: solicitud.revision,
             faseActual: flujo!.faseActual,
@@ -294,65 +356,105 @@ export class ModalidadesExcluidasService {
         if (fase === 1)
           await this.guardarClausulas(db, exp.enteId, resumen.clausulas ?? [], user.id);
         const finalizado = cerrar && (fase === 4 || !!resultado.desierto);
+        const cerrado = finalizado || !!resultado.bloqueo;
         const revision = solicitud.revision + 1;
+        // Editar una fase anterior no hace retroceder el avance ni reabre las siguientes.
         const estado = {
           revision,
-          faseActual: cerrar && !finalizado ? fase + 1 : fase,
+          faseActual: Math.max(
+            flujo?.faseActual ?? 1,
+            cerrar && !finalizado ? Math.min(fase + 1, 4) : fase,
+          ),
           finalizado,
           bloqueo: resultado.bloqueo ?? null,
-          sellada: !!sellada,
+          sellada: finalizado,
+          motivoCierre: cerrado ? motivoCierre(fase, resultado) : null,
           updatedBy: user.id,
         };
+        const despues = this.recorrer(ficha, new Map(guardados).set(fase, json(datos)));
         await db.modalidadExcluida.upsert({
           where: { expedienteId: id },
           create: { expedienteId: id, ...estado },
           update: estado,
         });
+        const documentosDe = (pasos: Pasos, i: number) => {
+          const p = pasos.get(i);
+          return new Map(
+            p &&
+              conEncabezado(p.ctx, p.analisis.resultado.documentos).map(
+                (d) => [d.clave, d] as const,
+              ),
+          );
+        };
+        const emision = [...documentosDe(despues, fase).values()];
+        const emitir = cerrar || !!resultado.bloqueo;
+        // Los emitidos que ya no salen igual quedan por regenerar, aquí y en las fases siguientes.
+        const desactualizados = (i: number) => {
+          const fila = flujo?.fases.find((f) => f.fase === i);
+          if (!fila?.documentosEmitidos.length) return [];
+          const [viejos, nuevos] = [documentosDe(antes, i), documentosDe(despues, i)];
+          return fila.documentosEmitidos.filter(
+            (clave) =>
+              fila.documentosDesactualizados.includes(clave) ||
+              !isDeepStrictEqual(viejos.get(clave), nuevos.get(clave)),
+          );
+        };
         const cambios = {
           datos: json(datos),
-          contexto: cerrar || sellada ? json(ctx) : Prisma.DbNull,
-          cerradaAt: cerrar ? new Date() : null,
+          contexto: json(ctx),
+          cerradaAt: cerrar ? new Date() : (previa?.cerradaAt ?? null),
           updatedBy: user.id,
+          // La Fase 4 emite por lote al guardar; las demás, al cerrar.
+          ...(emitir || fase === 4
+            ? {
+                documentosEmitidos: emision.map((d) => d.clave),
+                documentosDesactualizados: [],
+              }
+            : { documentosDesactualizados: desactualizados(fase) }),
         };
         await db.faseExcluida.upsert({
           where: { expedienteId_fase: { expedienteId: id, fase } },
           create: { expedienteId: id, fase, ...cambios },
           update: cambios,
         });
-        await db.faseExcluida.updateMany({
-          where: { expedienteId: id, fase: { gt: fase } },
-          data: { cerradaAt: null, updatedBy: user.id },
-        });
-        if (cerrar)
+        for (const f of flujo?.fases ?? []) {
+          const claves = desactualizados(f.fase);
+          if (f.fase > fase && !isDeepStrictEqual(claves, f.documentosDesactualizados))
+            await db.faseExcluida.update({
+              where: { expedienteId_fase: { expedienteId: id, fase: f.fase } },
+              data: { documentosDesactualizados: claves },
+            });
+          // Al cerrar el expediente, cada fase conserva el contexto con el que queda.
+          if (cerrado && f.fase !== fase && despues.has(f.fase))
+            await db.faseExcluida.update({
+              where: { expedienteId_fase: { expedienteId: id, fase: f.fase } },
+              data: { contexto: json(despues.get(f.fase)!.ctx) },
+            });
+        }
+        if (emitir)
           await db.emisionExcluida.create({
             data: {
               expedienteId: id,
               fase,
               revision,
-              documentos: json(conEncabezado(ctx, resultado.documentos)),
+              documentos: json(emision),
               createdBy: user.id,
             },
           });
-        const estatusProceso: EstatusProceso = estado.bloqueo
-          ? 'BORRADOR'
-          : finalizado
-            ? resultado.desierto
-              ? 'DESIERTO'
-              : 'CERRADO'
-            : estado.faseActual === 4
-              ? 'ADJUDICADO'
-              : estado.faseActual >= 2
-                ? 'EN_EVALUACION'
-                : 'EN_PREPARACION';
+        const estatusProceso = estatusME(
+          cerrado,
+          estado.faseActual,
+          despues.get(4)?.analisis.resultado.formalizado,
+        );
         await db.expedienteContratacion.update({
           where: { id },
           data: {
             estatusProceso,
             updatedBy: user.id,
             version: { increment: 1 },
-            declaratoriaDesierto: estatusProceso === 'DESIERTO',
             selladoFase4At: finalizado && fase === 4 ? new Date() : null,
-            ...(fase <= 3 && { caracterAdjudicacion: cerrar && fase === 3 ? caracter : null }),
+            ...(fase === 3 &&
+              (cerrar || previa?.cerradaAt) && { caracterAdjudicacion: caracter ?? null }),
             ...(fase === 1 && {
               totalPresupuesto: total / 100,
             }),
@@ -365,7 +467,9 @@ export class ModalidadesExcluidasService {
   }
 
   private async documentosBorrador(exp: Expediente, fase: number, datos: unknown) {
-    const ctx = await this.contexto(exp, fase);
+    const { ficha, pasos } = await this.pasos(exp);
+    if (editable(exp)) exigirCompletas(incompletas(pasos, fase));
+    const ctx = this.contexto(exp, fase, ficha, pasos);
     return conEncabezado(ctx, analizar(fase, datos, ctx).resultado.documentos);
   }
 
@@ -373,12 +477,13 @@ export class ModalidadesExcluidasService {
     const exp = await this.expediente(this.prisma, id, fase, user);
     const previa = exp.flujoMe?.fases.find((f) => f.fase === fase);
     if (!previa) throw new NotFoundException('Primero guarde la fase.');
-    const emision = previa.cerradaAt
-      ? await this.prisma.emisionExcluida.findFirst({
-          where: { expedienteId: id, fase, revision: { lte: exp.flujoMe!.revision } },
-          orderBy: { revision: 'desc' },
-        })
-      : null;
+    const emision =
+      previa.cerradaAt || exp.flujoMe?.bloqueo
+        ? await this.prisma.emisionExcluida.findFirst({
+            where: { expedienteId: id, fase, revision: { lte: exp.flujoMe!.revision } },
+            orderBy: { revision: 'desc' },
+          })
+        : null;
     const documentos = emision
       ? (emision.documentos as unknown as DocumentoME[])
       : await this.documentosBorrador(exp, fase, previa.datos);

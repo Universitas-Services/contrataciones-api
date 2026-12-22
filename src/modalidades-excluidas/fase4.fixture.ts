@@ -23,15 +23,6 @@ export function ejemplo4Generado(ctx: ContextoME): Fase4Data {
   });
 }
 
-export function ejemplo4(ctx: ContextoME): Fase4Data {
-  const datos = ejemplo4Generado(ctx);
-  for (const l of datos.lotes) {
-    l.estado = 'FIRMADO';
-    l.fechaFirma = l.fecha;
-  }
-  return datos;
-}
-
 export function ejemplo4Certificado(ctx: ContextoME): Fase4Data {
   const fecha = ctx.fechaNotificacion || '2026-12-17';
   return esquema4.parse({

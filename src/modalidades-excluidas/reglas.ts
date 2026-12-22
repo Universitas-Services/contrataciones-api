@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { esquema1, evaluar1, resumen1 } from './fase1';
 import { esquema2, evaluar2, resumen2 } from './fase2';
 import { esquema3, evaluar3, resumen3 } from './fase3';
-import { esquema4, evaluar4, sellada4, validarCambio4 } from './fase4';
+import { emite4, esquema4, evaluar4, marcarInstrumentos4, validarCambio4 } from './fase4';
 import type { ArchivoME, ContextoME, ParcialME, ResultadoME } from './tipos';
 
 export function faseValida(n: number) {
@@ -31,12 +31,13 @@ export function validar<T>(esquema: z.ZodType<T>, valor: unknown): T {
     );
   return res.data;
 }
-interface Analisis {
+export interface Analisis {
   datos: object;
   resultado: ResultadoME;
   resumen: ParcialME;
   archivos: (ArchivoME | null | undefined)[];
-  sellada?: boolean;
+  /** Fase 4: algún lote pasa a un estado que emite documentos. */
+  emite?: boolean;
   caracter?: string;
 }
 export function analizar(
@@ -70,18 +71,16 @@ export function analizar(
       };
     }
     default: {
-      const d = validar(esquema4, valor);
+      let d = validar(esquema4, valor);
+      let emite = false;
       if (previo !== undefined) {
-        const error = validarCambio4(validar(esquema4, previo), d, ctx);
+        const antes = validar(esquema4, previo);
+        d = marcarInstrumentos4(antes, d);
+        const error = validarCambio4(antes, d, ctx);
         if (error) throw new ConflictException(error);
+        emite = emite4(antes, d);
       }
-      return {
-        datos: d,
-        resultado: evaluar4(d, ctx),
-        resumen: {},
-        archivos: d.lotes.map((x) => x.firmado),
-        sellada: sellada4(d),
-      };
+      return { datos: d, resultado: evaluar4(d, ctx), resumen: {}, archivos: [], emite };
     }
   }
 }

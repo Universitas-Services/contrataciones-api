@@ -1909,8 +1909,11 @@ model ModalidadExcluida {
   faseActual Int @default(1) @map("fase_actual")
   revision Int @default(0)
   bloqueo String?
+  /// Informativo: solo queda en true al cerrar el expediente.
   sellada Boolean @default(false)
   finalizado Boolean @default(false)
+  /// NO_AUTORIZADO, CERRADO_FALLIDO_FASE2, CERRADO_DECAIMIENTO_FASE4 o EXPEDIENTE_EN_EJECUCION.
+  motivoCierre String? @map("motivo_cierre")
   updatedAt DateTime @updatedAt
   updatedBy String
   fases FaseExcluida[]
@@ -1927,6 +1930,10 @@ model FaseExcluida {
   datos Json
   contexto Json?
   cerradaAt DateTime?
+  /// Claves de los documentos que la fase ya emitió.
+  documentosEmitidos String[] @default([]) @map("documentos_emitidos")
+  /// De los emitidos, los que hay que regenerar porque cambió la ficha o una fase.
+  documentosDesactualizados String[] @default([]) @map("documentos_desactualizados")
   updatedAt DateTime @updatedAt
   updatedBy String
 

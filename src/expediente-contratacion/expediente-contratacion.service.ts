@@ -1,6 +1,7 @@
 import {
   avanceMe,
   comprobarFichaME,
+  ESTATUS_CERRADOS_ME,
   revisarDesdeFichaME,
   validarFechasME,
 } from '../modalidades-excluidas/ficha';
@@ -414,10 +415,11 @@ export class ExpedienteContratacionService {
           (expediente.modalidad && this.cambio(expediente.modalidad, dataModalidad))
         ) {
           await marcarDesactualizados(tx, id);
-          if (esME) await revisarDesdeFichaME(tx, id, userId);
+          if (esME) documentosDesactualizados = await revisarDesdeFichaME(tx, id, userId);
           if (esDirecta) documentosDesactualizados = await desactualizarDocumentosDirecta(tx, id);
         } else if (this.cambioCronograma(expediente.cronograma, resultCronograma)) {
           await marcarDesactualizados(tx, id, DOCUMENTOS_DEL_CRONOGRAMA);
+          if (esME) documentosDesactualizados = await revisarDesdeFichaME(tx, id, userId, true);
           if (esDirecta)
             documentosDesactualizados = await desactualizarDocumentosDirecta(
               tx,
@@ -569,8 +571,9 @@ export class ExpedienteContratacionService {
 
     try {
       const result = await this.prisma.$transaction(async (tx) => {
+        // Un expediente con contrato u orden ya no se anula, aunque siga editable.
         if (expediente.modalidad?.modalidadSeleccion === 'MODALIDADES_EXCLUIDAS')
-          await comprobarFichaME(tx, id);
+          await comprobarFichaME(tx, id, [...ESTATUS_CERRADOS_ME, 'CONTRATADO']);
         return tx.expedienteContratacion.update({
           where: { id },
           data: {
@@ -926,7 +929,7 @@ export class ExpedienteContratacionService {
 
         let documentosDesactualizados: string[] = [];
         if (this.cambioCronograma(expediente.cronograma, cronogramaInfo)) {
-          if (esME) await revisarDesdeFichaME(tx, id, userId);
+          if (esME) documentosDesactualizados = await revisarDesdeFichaME(tx, id, userId, true);
           await marcarDesactualizados(tx, id, DOCUMENTOS_DEL_CRONOGRAMA);
           // CD: sus documentos imprimen las fechas del acta, que hay que revisar (QA 15-12).
           if (esDirecta)

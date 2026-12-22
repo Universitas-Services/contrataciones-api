@@ -1,13 +1,15 @@
 import type { ContextoME } from './tipos';
 import { esquema3, evaluar3, oficio3, remanentes3, resumen3 } from './fase3';
 import { ejemplo3 } from './fase3.fixture';
+import { ejemplo4Generado, ejemplo4Certificado, ejemplo4Decaimiento } from './fase4.fixture';
 import {
-  ejemplo4,
-  ejemplo4Generado,
-  ejemplo4Certificado,
-  ejemplo4Decaimiento,
-} from './fase4.fixture';
-import { esquema4, evaluar4, sellada4, validarCambio4, vencimiento4 } from './fase4';
+  emite4,
+  esquema4,
+  evaluar4,
+  marcarInstrumentos4,
+  validarCambio4,
+  vencimiento4,
+} from './fase4';
 
 function base(n = 1): ContextoME {
   const proveedores = Array.from({ length: n }, (_, k) => ({
@@ -133,18 +135,52 @@ describe('Adjudicación directa de modalidades excluidas', () => {
   });
 });
 describe('Formalización por lote de modalidades excluidas', () => {
-  it('exige generar el instrumento antes de firmar y mantiene inmóvil lo firmado', () => {
+  it('formalizar es generar el instrumento, que sigue editable; «Firmado» se lee como generado', () => {
     const ctx = formalizar(),
       inicial = esquema4.parse({}),
-      generado = ejemplo4Generado(ctx),
-      firmado = ejemplo4(ctx);
-    expect(validarCambio4(inicial, firmado, ctx)).toMatch(/Genere/);
+      generado = ejemplo4Generado(ctx);
+    const firmado = esquema4.parse({
+      lotes: generado.lotes.map((l) => ({ ...l, estado: 'FIRMADO', fechaFirma: l.fecha })),
+    });
+    expect(firmado).toEqual(generado);
     expect(validarCambio4(inicial, generado, ctx)).toBeUndefined();
-    expect(validarCambio4(generado, firmado, ctx)).toBeUndefined();
-    expect(sellada4(firmado)).toBe(true);
-    expect(validarCambio4(firmado, inicial, ctx)).toMatch(/solo lectura/);
-    firmado.lotes[0].numero = 'OTRO';
-    expect(validarCambio4(generado, firmado, ctx)).toMatch(/cambió/);
+    expect(evaluar4(generado, ctx)).toMatchObject({ errores: [], formalizado: true });
+    expect(emite4(inicial, generado)).toBe(true);
+    const editado = structuredClone(generado);
+    editado.lotes[0].numero = 'OTRO';
+    expect(validarCambio4(generado, editado, ctx)).toBeUndefined();
+    expect(emite4(generado, editado)).toBe(false);
+    expect(validarCambio4(generado, inicial, ctx)).toBeUndefined();
+  });
+  it('permite el decaimiento con el contrato generado y lo deja sin efecto', () => {
+    const ctx = formalizar(),
+      generado = ejemplo4Generado(ctx),
+      [cert, decae] = [ejemplo4Certificado(ctx), ejemplo4Decaimiento(ctx)];
+    for (const d of [cert, decae]) Object.assign(d.lotes[0], { numero: 'INST-1' });
+    expect(validarCambio4(generado, cert, ctx)).toBeUndefined();
+    const certificado = marcarInstrumentos4(generado, cert);
+    const final = marcarInstrumentos4(certificado, decae);
+    expect(final.lotes[0].instrumentoGenerado).toBe(true);
+    expect(validarCambio4(certificado, final, ctx)).toBeUndefined();
+    const { documentos } = evaluar4(final, ctx);
+    expect(JSON.stringify(documentos)).toContain('Queda sin efecto');
+    expect(documentos.some((d) => d.clave === 'me-41a-1')).toBe(false);
+    expect(JSON.stringify(evaluar4(decae, ctx).documentos)).not.toContain('Queda sin efecto');
+  });
+  it('editar la adjudicación no impide guardar otros lotes, pero sí emitir el que ya no cuadra', () => {
+    const ctx = { ...formalizar(2), instrumento: 'ORDEN_COMPRA' as const };
+    const datos = ejemplo4Generado(ctx);
+    const menor = structuredClone(ctx);
+    menor.adjudicaciones[0].total -= 1;
+    const otro = esquema4.parse(datos);
+    otro.lotes[1].observaciones = 'Entrega en la sede.';
+    expect(validarCambio4(datos, otro, menor)).toBeUndefined();
+    const r = evaluar4(otro, menor);
+    expect(r.errores).toHaveLength(1);
+    expect(r.errores[0]).toMatch(/Proveedor 0/);
+    expect(r.documentos.map((d) => d.clave)).toEqual(['me-41b-2']);
+    menor.adjudicaciones.shift();
+    expect(validarCambio4(datos, { lotes: [datos.lotes[1]] }, menor)).toBeUndefined();
   });
   it('rechaza marcadores incompletos o contratos sin cláusulas activas', () => {
     const ctx = formalizar(),
@@ -158,7 +194,7 @@ describe('Formalización por lote de modalidades excluidas', () => {
     'verifica renglones y tributos en %s',
     (instrumento) => {
       const ctx = { ...formalizar(), instrumento };
-      const datos = ejemplo4(ctx);
+      const datos = ejemplo4Generado(ctx);
       expect(evaluar4(datos, ctx).errores).toEqual([]);
       expect(evaluar4(datos, ctx).documentos[0].clave).toBe('me-41b-1');
       datos.lotes[0].lineas[0].tributos += 0.01;
@@ -192,11 +228,17 @@ describe('Formalización por lote de modalidades excluidas', () => {
     decae.lotes.pop();
     expect(validarCambio4(cert, decae, ctx)).toBeUndefined();
     expect(evaluar4(decae, ctx).decaimiento).toBe(false);
-    expect(sellada4(decae)).toBe(true);
+    expect(validarCambio4(decae, { lotes: [] }, ctx)).toMatch(/decaimiento/);
+    expect(validarCambio4(cert, { lotes: [] }, ctx)).toMatch(/certificación/);
+    const corregido = structuredClone(decae);
+    corregido.lotes[0].cierre.motivo = 'Motivo corregido.';
+    expect(validarCambio4(decae, corregido, ctx)).toBeUndefined();
     const parcial = { lotes: [...decae.lotes, ejemplo4Generado(ctx).lotes[1]] };
     expect(validarCambio4(decae, parcial, ctx)).toBeUndefined();
-    const mixto = { lotes: [...decae.lotes, ejemplo4(ctx).lotes[1]] };
-    expect(validarCambio4(parcial, mixto, ctx)).toBeUndefined();
-    expect(evaluar4(mixto, ctx)).toMatchObject({ errores: [], decaimiento: false, firmado: true });
+    expect(evaluar4(parcial, ctx)).toMatchObject({
+      errores: [],
+      decaimiento: false,
+      formalizado: true,
+    });
   });
 });

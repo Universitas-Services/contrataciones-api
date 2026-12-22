@@ -1,5 +1,6 @@
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import type { AdjudicacionME, ContextoME, DocumentoME, ParcialME, ResultadoME } from './tipos';
+import type { AdjudicacionME, ContextoME, DocumentoME, ResultadoME } from './tipos';
 import { garantia3, ordinales3, pieAcuse3, redondear3, valor3 } from './fase3';
 
 const texto = z.string().max(50000).default('');
@@ -23,7 +24,6 @@ export const causales4 = {
 export const estados4 = {
   PENDIENTE: 'Pendiente',
   GENERADO: 'Instrumento generado',
-  FIRMADO: 'Firmado y en ejecución',
   TRAMITE: 'En trámite de decaimiento',
   CERTIFICADO: 'Incumplimiento certificado',
   DECAIDO: 'Decaimiento',
@@ -39,11 +39,16 @@ export const clausula4 = z.object({
   activa: z.boolean().default(true),
   origen: z.enum(['MODELO', 'EXPEDIENTE', 'MODALIDAD', 'TODAS']).default('EXPEDIENTE'),
 });
+type Estado4 = keyof typeof estados4;
 export const lote4 = z.object({
   proveedorId: id,
+  // «Firmado» ya no existe: el front lo envía al cerrar mientras retira su puente.
   estado: z
     .enum(['PENDIENTE', 'GENERADO', 'FIRMADO', 'TRAMITE', 'CERTIFICADO', 'DECAIDO'])
-    .default('PENDIENTE'),
+    .default('PENDIENTE')
+    .transform((e): Estado4 => (e === 'FIRMADO' ? 'GENERADO' : e)),
+  // Lo lleva el servidor: el lote decayó con su contrato u orden ya generado.
+  instrumentoGenerado: z.boolean().optional(),
   numero: referencia,
   fecha,
   clausulas: z.array(clausula4).max(250).default([]),
@@ -54,8 +59,6 @@ export const lote4 = z.object({
   facturacion: texto,
   penalidad: monto.nullable().default(null),
   observaciones: texto,
-  fechaFirma: fecha,
-  firmado: z.object({ id, nombre: z.string().min(1).max(255) }).optional(),
   certificado: z
     .object({
       codigo: referencia,
@@ -84,10 +87,28 @@ export const lote4 = z.object({
 export const esquema4 = z.object({ lotes: z.array(lote4).max(500).default([]) });
 export type Fase4Data = z.infer<typeof esquema4>;
 export type Lote4 = z.infer<typeof lote4>;
-export const final4 = (l: Lote4) => l.estado === 'FIRMADO' || l.estado === 'DECAIDO';
+export const final4 = (l: Lote4) => l.estado === 'GENERADO' || l.estado === 'DECAIDO';
 export const enDecaimiento4 = (l: Lote4) =>
   ['TRAMITE', 'CERTIFICADO', 'DECAIDO'].includes(l.estado);
-export const sellada4 = (datos: Fase4Data) => datos.lotes.some(final4);
+/** Emitir un documento de un lote exige que las fases anteriores estén completas. */
+export const emite4 = (prev: Fase4Data, next: Fase4Data) =>
+  next.lotes.some(
+    (l) =>
+      !['PENDIENTE', 'TRAMITE'].includes(l.estado) &&
+      prev.lotes.find((x) => x.proveedorId === l.proveedorId)?.estado !== l.estado,
+  );
+/** Un lote que decae con su instrumento generado lo deja sin efecto, y la resolución lo cita. */
+export function marcarInstrumentos4(prev: Fase4Data, next: Fase4Data): Fase4Data {
+  return {
+    lotes: next.lotes.map((lote) => {
+      const l = { ...lote };
+      delete l.instrumentoGenerado;
+      const antes = prev.lotes.find((x) => x.proveedorId === l.proveedorId);
+      const generado = antes?.estado === 'GENERADO' || antes?.instrumentoGenerado;
+      return enDecaimiento4(l) && generado ? { ...l, instrumentoGenerado: true } : l;
+    }),
+  };
+}
 export const parcial4 = (datos: Fase4Data, ctx: ContextoME, proveedorId: string) =>
   ctx.adjudicaciones.some(
     (a) =>
@@ -259,15 +280,12 @@ function revisarLote4(l: Lote4, a: AdjudicacionME, ctx: ContextoME) {
     return (
       revisarCertificado4(l, a, ctx) || (l.estado === 'DECAIDO' ? revisarCierre4(l) : undefined)
     );
-  return (
-    revisarInstrumento4(l, a, ctx) ||
-    (l.estado === 'FIRMADO' && (!l.fechaFirma || l.fechaFirma < l.fecha)
-      ? 'Indique la fecha de firma, igual o posterior a la emisión.'
-      : undefined)
-  );
+  return revisarInstrumento4(l, a, ctx);
 }
 
-// Las firmas y los decaimientos se sellan por lote. La comparación se hace con los datos ya normalizados por Zod.
+// Nada se sella por lote: todo es editable hasta cerrar el expediente. Solo la certificación y el
+// decaimiento no vuelven atrás. Se revisan los lotes que cambian, para que editar una fase
+// anterior no impida guardar los demás. La comparación usa los datos ya normalizados por Zod.
 export function validarCambio4(
   prev: Fase4Data,
   next: Fase4Data,
@@ -277,44 +295,30 @@ export function validarCambio4(
     return 'Hay lotes duplicados.';
   const numeros = new Set<string>();
   for (const antes of prev.lotes) {
-    const ahora = next.lotes.find((x) => x.proveedorId === antes.proveedorId);
-    if (final4(antes) && JSON.stringify(antes) !== JSON.stringify(ahora))
-      return 'Un lote firmado o decaído es de solo lectura.';
-    if (
-      antes.estado === 'CERTIFICADO' &&
-      ctx.adjudicaciones.some((a) => a.proveedorId === antes.proveedorId) &&
-      (!ahora ||
-        !['CERTIFICADO', 'DECAIDO'].includes(ahora.estado) ||
-        JSON.stringify(ahora.certificado) !== JSON.stringify(antes.certificado))
-    )
+    // Un proveedor que la fase 3 ya no adjudica puede retirarse.
+    if (!ctx.adjudicaciones.some((a) => a.proveedorId === antes.proveedorId)) continue;
+    const estado = next.lotes.find((x) => x.proveedorId === antes.proveedorId)?.estado ?? '';
+    if (antes.estado === 'DECAIDO' && estado !== 'DECAIDO')
+      return 'El decaimiento declarado no se puede revertir.';
+    if (antes.estado === 'CERTIFICADO' && !['CERTIFICADO', 'DECAIDO'].includes(estado))
       return 'La certificación emitida no se puede revertir.';
   }
   for (const l of next.lotes) {
-    const a = ctx.adjudicaciones.find((x) => l.proveedorId === x.proveedorId);
-    if (!a) return 'Solo se formalizan los lotes adjudicados.';
-    const error = revisarLote4(l, a, ctx);
-    if (error) return error;
-    if (l.estado === 'GENERADO' || l.estado === 'FIRMADO') {
+    if (l.estado === 'GENERADO') {
       const numero = l.numero.trim().toUpperCase();
       if (numeros.has(numero)) return 'No repita el número del instrumento.';
       numeros.add(numero);
     }
     const antes = prev.lotes.find((x) => x.proveedorId === l.proveedorId);
-    if (antes && final4(antes)) continue;
-    if (l.estado === 'FIRMADO') {
-      if (antes?.estado !== 'GENERADO') return 'Genere el instrumento antes de registrar su firma.';
-      const contenido = (x: Lote4) =>
-        JSON.stringify([
-          x.numero,
-          x.fecha,
-          x.clausulas,
-          x.lineas,
-          x.facturacion,
-          x.penalidad,
-          x.observaciones,
-        ]);
-      if (contenido(antes) !== contenido(l))
-        return 'El instrumento cambió. Genérelo de nuevo antes de firmar.';
+    if (antes && isDeepStrictEqual(antes, l)) continue;
+    const a = ctx.adjudicaciones.find((x) => l.proveedorId === x.proveedorId);
+    if (!a) return 'Solo se formalizan los lotes adjudicados.';
+    const error = revisarLote4(l, a, ctx);
+    if (error) return error;
+    if (antes?.estado === 'DECAIDO') {
+      if (l.cierre.parcial !== antes.cierre.parcial)
+        return 'El alcance del decaimiento declarado no se puede cambiar.';
+      continue;
     }
     if (l.estado === 'DECAIDO' && antes?.estado !== 'CERTIFICADO')
       return 'Emita la certificación de incumplimiento antes de resolver el decaimiento.';
@@ -336,10 +340,19 @@ export function validarCambio4(
 export function ordinales4(l: Lote4, a: AdjudicacionME, ctx: ContextoME) {
   const c = l.certificado,
     r = l.cierre;
+  const sinEfecto = l.instrumentoGenerado
+    ? ' Queda sin efecto el instrumento «' +
+      nombres4[ctx.instrumento] +
+      '» N.º ' +
+      l.numero +
+      (l.fecha ? ' de fecha ' + l.fecha : '') +
+      '.'
+    : '';
   return ordinales3([
-    r.parcial
+    (r.parcial
       ? 'Declarar el decaimiento parcial del lote adjudicado sin afectar los demás instrumentos.'
-      : 'Declarar el decaimiento y la terminación del procedimiento sin readjudicación.',
+      : 'Declarar el decaimiento y la terminación del procedimiento sin readjudicación.') +
+      sinEfecto,
     'Liberar ' +
       valor3(a.total, ctx) +
       ' del CDP ' +
@@ -476,9 +489,7 @@ function documentos4(l: Lote4, a: AdjudicacionME, ctx: ContextoME, indice: numbe
   const firmas = {
     titulo: 'Suscripción',
     lineas: [
-      l.estado === 'FIRMADO'
-        ? 'Firma registrada el ' + l.fechaFirma
-        : 'Fecha _____________________',
+      'Fecha _____________________',
       'Por el ente _____________________     Por el contratista _____________________',
     ],
   };
@@ -524,28 +535,22 @@ export function evaluar4(datos: Fase4Data, ctx: ContextoME): ResultadoME {
   if (!ctx.adjudicaciones.length) errores.push('Complete la adjudicación de fase 3.');
   const error = validarCambio4(datos, datos, ctx);
   if (error) return { errores: [error], documentos };
+  const estados: (Estado4 | undefined)[] = [];
   ctx.adjudicaciones.forEach((a, indice) => {
     const l = datos.lotes.find((x) => x.proveedorId === a.proveedorId);
-    if (!l || !final4(l))
-      errores.push(
-        'Falta formalizar o cerrar el lote de ' +
-          (ctx.proveedores.find((p) => p.id === a.proveedorId)?.nombre || a.proveedorId) +
-          '.',
-      );
-    if (l) documentos.push(...documentos4(l, a, ctx, indice));
+    const nombre = ctx.proveedores.find((p) => p.id === a.proveedorId)?.nombre || a.proveedorId;
+    estados.push(l?.estado);
+    if (!l || !final4(l)) errores.push('Falta formalizar o cerrar el lote de ' + nombre + '.');
+    if (!l) return;
+    // Un lote que dejó de cuadrar con la adjudicación no emite hasta corregirlo.
+    const pendiente = revisarLote4(l, a, ctx);
+    if (pendiente) errores.push(nombre + ' · ' + pendiente);
+    else documentos.push(...documentos4(l, a, ctx, indice));
   });
   return {
     errores,
     documentos,
-    firmado: datos.lotes.some((l) => l.estado === 'FIRMADO'),
-    decaimiento: !errores.length && datos.lotes.every((l) => l.estado === 'DECAIDO'),
-  };
-}
-
-export function resumen4(datos: Fase4Data, ctx: ContextoME): ParcialME {
-  return {
-    adjudicaciones: ctx.adjudicaciones.filter((a) =>
-      datos.lotes.some((l) => l.proveedorId === a.proveedorId && l.estado === 'FIRMADO'),
-    ),
+    formalizado: estados.includes('GENERADO'),
+    decaimiento: !errores.length && estados.every((e) => e === 'DECAIDO'),
   };
 }
