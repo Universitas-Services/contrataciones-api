@@ -1,3 +1,4 @@
+import { exigirNoExcluido, FLUJO_EVALUACION_GENERAL } from '../common/utils/flujo-expediente.util';
 import {
   Injectable,
   NotFoundException,
@@ -116,7 +117,7 @@ export class EvaluacionFase3Service {
       where: {
         id: dto.ofertaId,
         deletedAt: null,
-        expediente: { enteId, modalidad: { modalidadSeleccion: { not: 'ADJUDICACION_DIRECTA' } } },
+        expediente: { enteId, ...FLUJO_EVALUACION_GENERAL },
       },
       include: { expediente: true },
     });
@@ -308,7 +309,7 @@ export class EvaluacionFase3Service {
         oferta: {
           expediente: {
             enteId,
-            modalidad: { modalidadSeleccion: { not: 'ADJUDICACION_DIRECTA' } },
+            ...FLUJO_EVALUACION_GENERAL,
           },
         },
       },
@@ -611,10 +612,12 @@ export class EvaluacionFase3Service {
     // Verificar que el expediente pertenezca al ente
     const expediente = await this.prisma.expedienteContratacion.findFirst({
       where: { id: expedienteId, enteId, deletedAt: null },
+      select: { modalidad: { select: { modalidadSeleccion: true } } },
     });
     if (!expediente) {
       throw new NotFoundException('Expediente no encontrado');
     }
+    exigirNoExcluido(expediente);
 
     const pick = <T>(canon: T | undefined, alias: T | undefined): T | undefined =>
       canon !== undefined ? canon : alias;

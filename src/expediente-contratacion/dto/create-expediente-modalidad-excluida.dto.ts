@@ -1,8 +1,22 @@
-import { IsEnum, IsNumber, IsPositive, IsString, IsOptional, IsDateString } from 'class-validator';
+import { CAUSALES_ME } from '../../modalidades-excluidas/causales';
+import {
+  IsIn,
+  IsEnum,
+  IsNumber,
+  IsPositive,
+  IsString,
+  IsOptional,
+  IsDateString,
+  IsUUID,
+} from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { TipoContratacion } from '@prisma/client';
 
 export class CreateExpedienteModalidadExcluidaDto {
+  @ApiProperty({ enum: CAUSALES_ME })
+  @IsIn(CAUSALES_ME, { message: 'Seleccione una causal válida del artículo 5.' })
+  causalProcedenciaMe: string;
+
   @ApiProperty({ description: 'Objeto de la contratación' })
   @IsString()
   descripcionObjeto: string;
@@ -29,6 +43,11 @@ export class CreateExpedienteModalidadExcluidaDto {
   @IsNumber()
   @IsPositive()
   valorUcauBase: number;
+
+  @ApiPropertyOptional({ description: 'ID de la Unidad Contratante; debe ser del mismo ente' })
+  @IsUUID()
+  @IsOptional()
+  unidadContratanteId?: string;
 
   @ApiPropertyOptional({ description: 'Lo que vale 1 UCAU en Bs.', example: 40 })
   @IsNumber()

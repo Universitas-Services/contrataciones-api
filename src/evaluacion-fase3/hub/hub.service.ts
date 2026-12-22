@@ -1,3 +1,4 @@
+import { FLUJO_EVALUACION_GENERAL } from '../../common/utils/flujo-expediente.util';
 import {
   Injectable,
   NotFoundException,
@@ -61,7 +62,7 @@ export class HubService {
         id: evaluacionId,
         deletedAt: null,
         oferta: {
-          expediente: { modalidad: { modalidadSeleccion: { not: 'ADJUDICACION_DIRECTA' } } },
+          expediente: FLUJO_EVALUACION_GENERAL,
         },
       },
       include: { oferta: { include: { expediente: true } } },

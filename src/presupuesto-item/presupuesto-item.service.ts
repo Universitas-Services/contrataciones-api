@@ -1,3 +1,4 @@
+import { exigirNoExcluido } from '../common/utils/flujo-expediente.util';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
@@ -212,6 +213,7 @@ export class PresupuestoItemService {
 
   private async exigirEdicionOriginal(expedienteId: string, user: UsuarioActual) {
     const expediente = await this.acceso.assertAcceso(expedienteId, user.enteId, user.rol);
+    exigirNoExcluido(expediente);
     if (expediente?.modalidad?.modalidadSeleccion === 'ADJUDICACION_DIRECTA') {
       throw new ConflictException('Use el presupuesto de la Fase 1 de Contratación Directa');
     }

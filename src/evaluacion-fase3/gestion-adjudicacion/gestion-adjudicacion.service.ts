@@ -1,3 +1,4 @@
+import { exigirNoExcluido } from '../../common/utils/flujo-expediente.util';
 import {
   Injectable,
   NotFoundException,
@@ -52,6 +53,7 @@ export class GestionAdjudicacionService {
     if (!accesoGlobal && expediente.enteId !== user.enteId) {
       throw new ForbiddenException('No tiene acceso a este expediente');
     }
+    exigirNoExcluido(expediente);
     return expediente;
   }
 

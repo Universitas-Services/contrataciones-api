@@ -19,7 +19,7 @@ function iniciaCon(contenido: Buffer, firma: number[]) {
   return firma.every((valor, indice) => contenido[indice] === valor);
 }
 
-function tipoArchivo(contenido: Buffer) {
+export function tipoArchivo(contenido: Buffer) {
   if (contenido.subarray(0, 5).toString('ascii') === '%PDF-') return 'application/pdf';
   if (iniciaCon(contenido, [0xff, 0xd8, 0xff])) return 'image/jpeg';
   if (iniciaCon(contenido, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'image/png';

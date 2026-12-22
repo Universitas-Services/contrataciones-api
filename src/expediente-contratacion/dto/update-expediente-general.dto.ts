@@ -1,4 +1,6 @@
+import { CAUSALES_ME } from '../../modalidades-excluidas/causales';
 import {
+  IsIn,
   IsEnum,
   IsNumber,
   IsPositive,
@@ -6,11 +8,17 @@ import {
   IsOptional,
   IsDateString,
   IsBoolean,
+  IsUUID,
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { TipoContratacion, ModalidadSeleccion } from '@prisma/client';
 
 export class UpdateExpedienteGeneralDto {
+  @ApiPropertyOptional({ enum: CAUSALES_ME })
+  @IsOptional()
+  @IsIn(CAUSALES_ME, { message: 'Seleccione una causal válida del artículo 5.' })
+  causalProcedenciaMe?: string;
+
   // --- DATOS BÁSICOS (EXPEDIENTE) ---
   @ApiPropertyOptional({ description: 'Objeto de la contratación' })
   @IsString()
@@ -75,6 +83,11 @@ export class UpdateExpedienteGeneralDto {
   @IsString()
   @IsOptional()
   unidadUsuariaId?: string;
+
+  @ApiPropertyOptional({ description: 'ID de la Unidad Contratante; debe ser del mismo ente' })
+  @IsUUID()
+  @IsOptional()
+  unidadContratanteId?: string;
 
   @ApiPropertyOptional({
     description:

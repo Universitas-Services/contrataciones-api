@@ -1,3 +1,4 @@
+import { exigirNoExcluido } from '../common/utils/flujo-expediente.util';
 import { huboCambios } from '../fase1/invalidacion-documentos.util';
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { CreateFasePreparatoriaDto } from './dto/create-fase-preparatoria.dto';
@@ -63,6 +64,7 @@ export class FasePreparatoriaService {
     rol: RolUsuario,
   ) {
     const expediente = await this.acceso.assertAcceso(expedienteId, enteId, rol);
+    exigirNoExcluido(expediente);
     if (expediente?.modalidad?.modalidadSeleccion === 'ADJUDICACION_DIRECTA') {
       throw new BadRequestException('Use el micromódulo de la Fase 1 de Contratación Directa');
     }

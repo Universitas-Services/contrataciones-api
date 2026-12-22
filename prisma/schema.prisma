@@ -95,7 +95,6 @@ model Usuario {
   ticketsSoporteCreados TicketSoporte[]        @relation("TicketsCreados")
   mensajesSoporte       MensajeTicket[]
 
-
   // Biblioteca Legal de Contrataciones Públicas
   bibDocumentosCreados   BibDocumento[]         @relation("BibDocumentoCreadoPor")
   bibDocumentosEditados  BibDocumento[]         @relation("BibDocumentoActualizadoPor")
@@ -411,6 +410,9 @@ model ExpedienteContratacion {
   selladoFase4At                    DateTime?               @map("sellado_fase4_at_au_au")
   contratosFase4                    ContratoFase4[]
   decaimientosFase4                 DecaimientoFase4[]
+  causalProcedenciaMe              String?                 @map("causal_procedencia_me") @db.VarChar(100)
+  flujoMe                          ModalidadExcluida?
+  archivosMe                       ArchivoExcluida[]
   contratacionDirecta               ContratacionDirecta?
   invitadosDirecta                  ContratacionDirectaInvitado[]
   documentosDirecta                 ContratacionDirectaDocumento[]
@@ -1898,6 +1900,74 @@ model MensajeCompliance {
 
   @@index([expedienteId, createdAt])
   @@map("tb_mensaje_compliance")
+}
+
+/// El expediente permanece en su fase actual hasta validarla en el servidor.
+model ModalidadExcluida {
+  expedienteId String @id @map("expediente_id")
+  expediente ExpedienteContratacion @relation(fields: [expedienteId], references: [id], onDelete: Cascade)
+  faseActual Int @default(1) @map("fase_actual")
+  revision Int @default(0)
+  bloqueo String?
+  /// Informativo: solo queda en true al cerrar el expediente.
+  sellada Boolean @default(false)
+  finalizado Boolean @default(false)
+  /// NO_AUTORIZADO, CERRADO_FALLIDO_FASE2, CERRADO_DECAIMIENTO_FASE4 o EXPEDIENTE_EN_EJECUCION.
+  motivoCierre String? @map("motivo_cierre")
+  updatedAt DateTime @updatedAt
+  updatedBy String
+  fases FaseExcluida[]
+  emisiones EmisionExcluida[]
+
+  @@map("tb_modalidad_excluida")
+}
+
+/// Borrador tipado por fase. Un cambio previo conserva sus datos para la revisión.
+model FaseExcluida {
+  expedienteId String @map("expediente_id")
+  flujo ModalidadExcluida @relation(fields: [expedienteId], references: [expedienteId], onDelete: Cascade)
+  fase Int
+  datos Json
+  contexto Json?
+  cerradaAt DateTime?
+  /// Claves de los documentos que la fase ya emitió.
+  documentosEmitidos String[] @default([]) @map("documentos_emitidos")
+  /// De los emitidos, los que hay que regenerar porque cambió la ficha o una fase.
+  documentosDesactualizados String[] @default([]) @map("documentos_desactualizados")
+  updatedAt DateTime @updatedAt
+  updatedBy String
+
+  @@id([expedienteId, fase])
+  @@map("tb_fase_me")
+}
+
+/// Se preservan las versiones de documentos aprobados aun si se reabre una fase.
+model EmisionExcluida {
+  expedienteId String @map("expediente_id")
+  flujo ModalidadExcluida @relation(fields: [expedienteId], references: [expedienteId], onDelete: Cascade)
+  fase Int
+  revision Int
+  documentos Json
+  createdAt DateTime @default(now())
+  createdBy String
+
+  @@id([expedienteId, fase, revision])
+  @@map("tb_emision_me")
+}
+
+model ArchivoExcluida {
+  id String @id @default(uuid())
+  expedienteId String @map("expediente_id")
+  expediente ExpedienteContratacion @relation(fields: [expedienteId], references: [id], onDelete: Cascade)
+  fase Int
+  nombre String
+  mime String
+  contenido Bytes
+  createdBy String
+  createdAt DateTime @default(now())
+
+  @@index([expedienteId, fase])
+  @@map("tb_archivo_me")
 }
 
 enum TipoDocumentoBiblioteca {

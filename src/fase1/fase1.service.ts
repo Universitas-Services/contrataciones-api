@@ -1,3 +1,4 @@
+import { exigirNoExcluido } from '../common/utils/flujo-expediente.util';
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { EstadoMicromodulo, Prisma } from '@prisma/client';
 import {
@@ -188,7 +189,7 @@ export class Fase1Service {
   // -------------------------------------------------------------------------
 
   async leerModulo(expedienteId: string, modulo: string, user: UsuarioActual) {
-    await this.acceso.assertAcceso(expedienteId, user.enteId, user.rol);
+    exigirNoExcluido(await this.acceso.assertAcceso(expedienteId, user.enteId, user.rol));
     const config = this.getConfig(modulo);
     const fase = await this.getOrCreateFase(expedienteId, user.id);
 
@@ -573,13 +574,14 @@ export class Fase1Service {
   }
 
   async progreso(expedienteId: string, user: UsuarioActual) {
-    await this.acceso.assertAcceso(expedienteId, user.enteId, user.rol);
+    exigirNoExcluido(await this.acceso.assertAcceso(expedienteId, user.enteId, user.rol));
     await this.getOrCreateFase(expedienteId, user.id);
     return this.calcularProgreso(expedienteId);
   }
 
   private async exigirEdicionOriginal(expedienteId: string, user: UsuarioActual) {
     const expediente = await this.acceso.assertAcceso(expedienteId, user.enteId, user.rol);
+    exigirNoExcluido(expediente);
     if (expediente?.modalidad?.modalidadSeleccion === 'ADJUDICACION_DIRECTA') {
       throw new BadRequestException('Use el micromódulo de la Fase 1 de Contratación Directa');
     }

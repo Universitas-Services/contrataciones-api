@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { ModalidadCatalogoContratacion, ModalidadSeleccion } from '@prisma/client';
+import { ModalidadCatalogoContratacion, ModalidadSeleccion, type Prisma } from '@prisma/client';
 
 /**
  * Modalidades de los catálogos de UNIVERSITAS (normativa global, cláusulas
@@ -18,6 +18,7 @@ export const MODALIDADES_CATALOGO = [
 export const MODALIDADES_CATALOGO_HABILITADAS: readonly ModalidadCatalogoContratacion[] = [
   'CONCURSO_ABIERTO',
   'CONTRATACION_DIRECTA',
+  'MODALIDADES_EXCLUIDAS',
 ];
 
 const NOMBRES: Record<string, string> = {
@@ -37,6 +38,27 @@ export function filtroModalidad(modalidad?: ModalidadCatalogoContratacion | null
   if (!modalidad || modalidad === 'GENERAL') return {};
   return {
     AND: [{ OR: [{ modalidades: { isEmpty: true } }, { modalidades: { has: modalidad } }] }],
+  };
+}
+
+/**
+ * ME tiene redacción propia para casi todas las cláusulas: la general del mismo título no se
+ * ofrece dos veces. Va junto a `filtroModalidad`.
+ */
+export async function sinGeneralesRepetidas(
+  db: { clausulaGenerica: Pick<Prisma.ClausulaGenericaDelegate, 'findMany'> },
+  modalidad?: ModalidadCatalogoContratacion | null,
+): Promise<Prisma.ClausulaGenericaWhereInput> {
+  if (modalidad !== 'MODALIDADES_EXCLUIDAS') return {};
+  const propias = await db.clausulaGenerica.findMany({
+    where: { deletedAt: null, modalidades: { has: modalidad } },
+    select: { tituloClausulaGenerica: true },
+  });
+  return {
+    NOT: {
+      modalidades: { isEmpty: true },
+      tituloClausulaGenerica: { in: propias.map((c) => c.tituloClausulaGenerica) },
+    },
   };
 }
 

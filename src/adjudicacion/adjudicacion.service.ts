@@ -1,3 +1,4 @@
+import { exigirNoExcluido, SIN_EXCLUIDAS } from '../common/utils/flujo-expediente.util';
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { CreateAdjudicacionDto } from './dto/create-adjudicacion.dto';
@@ -11,12 +12,14 @@ export class AdjudicacionService {
   async create(expedienteId: string, createAdjudicacionDto: CreateAdjudicacionDto, userId: string) {
     const expediente = await this.prisma.expedienteContratacion.findUnique({
       where: { id: expedienteId },
+      select: { estatusProceso: true, modalidad: { select: { modalidadSeleccion: true } } },
     });
 
     if (!expediente) {
       throw new NotFoundException('Expediente no encontrado');
     }
 
+    exigirNoExcluido(expediente);
     if (expediente.estatusProceso !== EstatusProceso.EN_EVALUACION) {
       throw new BadRequestException(
         'El expediente no se encuentra en la fase de evaluación (Fase 3 terminada).',
@@ -97,7 +100,7 @@ export class AdjudicacionService {
 
   async update(expedienteId: string, updateAdjudicacionDto: UpdateAdjudicacionDto, userId: string) {
     const adjudicacion = await this.prisma.adjudicacion.findUnique({
-      where: { expedienteId },
+      where: { expedienteId, expediente: SIN_EXCLUIDAS },
     });
 
     if (!adjudicacion) {

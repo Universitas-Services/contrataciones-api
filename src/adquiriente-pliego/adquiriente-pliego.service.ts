@@ -1,3 +1,4 @@
+import { exigirNoExcluido, SIN_EXCLUIDAS } from '../common/utils/flujo-expediente.util';
 /* eslint-disable @typescript-eslint/no-unsafe-argument */
 import { Injectable, NotFoundException, BadRequestException, Inject } from '@nestjs/common';
 import * as fs from 'fs';
@@ -60,7 +61,7 @@ export class AdquirentePliegoService {
   async create(dto: CreateAdquirentePliegoDto, userId: string, enteId: string) {
     // Verificar que el expediente exista y pertenezca al ente
     const expediente = await this.prisma.expedienteContratacion.findFirst({
-      where: { id: dto.expedienteId, enteId, deletedAt: null },
+      where: { id: dto.expedienteId, enteId, deletedAt: null, ...SIN_EXCLUIDAS },
     });
 
     if (!expediente) {
@@ -137,7 +138,7 @@ export class AdquirentePliegoService {
       where: {
         id,
         deletedAt: null,
-        expediente: { enteId, deletedAt: null },
+        expediente: { enteId, deletedAt: null, ...SIN_EXCLUIDAS },
       },
       include: {
         expediente: { select: { id: true, descripcionObjeto: true, codigoNomenclatura: true } },
@@ -175,7 +176,7 @@ export class AdquirentePliegoService {
     // Si cambian expedienteId o proveedorId, validarlos
     if (dto.expedienteId) {
       const expediente = await this.prisma.expedienteContratacion.findFirst({
-        where: { id: dto.expedienteId, enteId, deletedAt: null },
+        where: { id: dto.expedienteId, enteId, deletedAt: null, ...SIN_EXCLUIDAS },
       });
       if (!expediente) {
         throw new NotFoundException('Expediente de contratación no encontrado');
@@ -282,6 +283,7 @@ export class AdquirentePliegoService {
       );
     }
 
+    exigirNoExcluido(expediente);
     // 3. Eliminar pliego anterior si existe para este expediente
     const pliegoAnterior = await this.prisma.pliegoGenerado.findFirst({
       where: { expedienteId, enteId, deletedAt: null },

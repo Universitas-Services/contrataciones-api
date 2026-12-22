@@ -37,15 +37,16 @@ export class CreateClausulaDto {
   cuerpo: string;
 
   @ApiPropertyOptional({
-    enum: ['GENERAL', 'CONCURSO_ABIERTO', 'CONTRATACION_DIRECTA'],
+    enum: ['GENERAL', 'CONCURSO_ABIERTO', 'CONTRATACION_DIRECTA', 'MODALIDADES_EXCLUIDAS'],
     default: 'GENERAL',
     description:
       'Una sola modalidad (GENERAL = todas). En las cláusulas genéricas está en desuso: usar ' +
       '`modalidades`.',
   })
   @IsOptional()
-  @IsIn(['GENERAL', 'CONCURSO_ABIERTO', 'CONTRATACION_DIRECTA'], {
-    message: 'modalidad debe ser GENERAL, CONCURSO_ABIERTO o CONTRATACION_DIRECTA',
+  @IsIn(['GENERAL', 'CONCURSO_ABIERTO', 'CONTRATACION_DIRECTA', 'MODALIDADES_EXCLUIDAS'], {
+    message:
+      'modalidad debe ser GENERAL, CONCURSO_ABIERTO, CONTRATACION_DIRECTA o MODALIDADES_EXCLUIDAS',
   })
   modalidad?: ModalidadCatalogoContratacion;
 }
