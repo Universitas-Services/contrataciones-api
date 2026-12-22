@@ -1,5 +1,5 @@
 import type { ContextoME } from './tipos';
-import { esquema4, nuevoLote4, type Fase4Data } from './fase4';
+import { canales4, esquema4, nuevoLote4, type Fase4Data } from './fase4';
 
 export function ejemplo4Generado(ctx: ContextoME): Fase4Data {
   return esquema4.parse({
@@ -23,15 +23,6 @@ export function ejemplo4Generado(ctx: ContextoME): Fase4Data {
   });
 }
 
-export function ejemplo4(ctx: ContextoME): Fase4Data {
-  const datos = ejemplo4Generado(ctx);
-  for (const l of datos.lotes) {
-    l.estado = 'FIRMADO';
-    l.fechaFirma = l.fecha;
-  }
-  return datos;
-}
-
 export function ejemplo4Certificado(ctx: ContextoME): Fase4Data {
   const fecha = ctx.fechaNotificacion || '2026-12-17';
   return esquema4.parse({
@@ -41,6 +32,7 @@ export function ejemplo4Certificado(ctx: ContextoME): Fase4Data {
       certificado: {
         codigo: 'CERT-' + (i + 1),
         acuse: fecha,
+        canal: canales4[0],
         fecha,
         causal: 'DESISTIMIENTO',
         hechos: 'Desistimiento comunicado por escrito.',

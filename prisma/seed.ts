@@ -15,6 +15,7 @@ import {
   CLAUSULAS_CONTRATACION_DIRECTA_SEED,
   CLAUSULAS_GENERICAS_SEED,
 } from './data/clausulas-genericas.data';
+import { CLAUSULAS_EXCLUIDAS_SEED } from './data/clausulas-excluidas.data';
 
 const prisma = new PrismaClient();
 
@@ -792,6 +793,13 @@ async function main() {
         tituloClausulaGenerica: c.titulo,
         cuerpoClausulaGenerica: c.cuerpo,
         modalidades: ['CONTRATACION_DIRECTA' as const],
+        orden: c.orden,
+      })),
+      ...CLAUSULAS_EXCLUIDAS_SEED.map((c) => ({
+        adminUniversitasId: universitas.id,
+        tituloClausulaGenerica: c.titulo,
+        cuerpoClausulaGenerica: c.cuerpo,
+        modalidades: ['MODALIDADES_EXCLUIDAS' as const],
         orden: c.orden,
       })),
     ],

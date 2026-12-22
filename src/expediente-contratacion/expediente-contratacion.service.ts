@@ -1,6 +1,7 @@
 import {
   avanceMe,
   comprobarFichaME,
+  ESTATUS_CERRADOS_ME,
   revisarDesdeFichaME,
   validarFechasME,
 } from '../modalidades-excluidas/ficha';
@@ -202,6 +203,17 @@ export class ExpedienteContratacionService {
     }
   }
 
+  private async comprobarUnidadContratante(id: string | undefined, enteId: string) {
+    if (
+      id &&
+      !(await this.prisma.unidadContratante.findFirst({
+        where: { id, enteId, deletedAt: null },
+        select: { id: true },
+      }))
+    )
+      throw new BadRequestException('La unidad contratante no está disponible en este ente');
+  }
+
   // --- EDICIÓN GENERAL (Múltiples Campos y Autocálculo de Cronograma) ---
   async updateGeneral(id: string, dto: UpdateExpedienteGeneralDto, userId: string, enteId: string) {
     const expediente = await this.prisma.expedienteContratacion.findUnique({
@@ -236,6 +248,7 @@ export class ExpedienteContratacionService {
       throw new BadRequestException(
         'Modalidades Excluidas se tramita sin comisión y conserva la modalidad inicial.',
       );
+    await this.comprobarUnidadContratante(dto.unidadContratanteId, enteId);
 
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -323,6 +336,8 @@ export class ExpedienteContratacionService {
         if (dto.autoridadId !== undefined) dataExpediente.autoridadId = dto.autoridadId;
         if (dto.comisionId !== undefined) dataExpediente.comisionId = dto.comisionId;
         if (dto.unidadUsuariaId !== undefined) dataExpediente.unidadUsuariaId = dto.unidadUsuariaId;
+        if (dto.unidadContratanteId !== undefined)
+          dataExpediente.unidadContratanteId = dto.unidadContratanteId;
         if (dto.autoridadFirmaComoDelegado !== undefined)
           dataExpediente.autoridadFirmaComoDelegado = dto.autoridadFirmaComoDelegado;
         if (dto.tasaReferencialBcv !== undefined)
@@ -414,10 +429,11 @@ export class ExpedienteContratacionService {
           (expediente.modalidad && this.cambio(expediente.modalidad, dataModalidad))
         ) {
           await marcarDesactualizados(tx, id);
-          if (esME) await revisarDesdeFichaME(tx, id, userId);
+          if (esME) documentosDesactualizados = await revisarDesdeFichaME(tx, id, userId);
           if (esDirecta) documentosDesactualizados = await desactualizarDocumentosDirecta(tx, id);
         } else if (this.cambioCronograma(expediente.cronograma, resultCronograma)) {
           await marcarDesactualizados(tx, id, DOCUMENTOS_DEL_CRONOGRAMA);
+          if (esME) documentosDesactualizados = await revisarDesdeFichaME(tx, id, userId, true);
           if (esDirecta)
             documentosDesactualizados = await desactualizarDocumentosDirecta(
               tx,
@@ -569,8 +585,9 @@ export class ExpedienteContratacionService {
 
     try {
       const result = await this.prisma.$transaction(async (tx) => {
+        // Un expediente con contrato u orden ya no se anula, aunque siga editable.
         if (expediente.modalidad?.modalidadSeleccion === 'MODALIDADES_EXCLUIDAS')
-          await comprobarFichaME(tx, id);
+          await comprobarFichaME(tx, id, [...ESTATUS_CERRADOS_ME, 'CONTRATADO']);
         return tx.expedienteContratacion.update({
           where: { id },
           data: {
@@ -926,7 +943,7 @@ export class ExpedienteContratacionService {
 
         let documentosDesactualizados: string[] = [];
         if (this.cambioCronograma(expediente.cronograma, cronogramaInfo)) {
-          if (esME) await revisarDesdeFichaME(tx, id, userId);
+          if (esME) documentosDesactualizados = await revisarDesdeFichaME(tx, id, userId, true);
           await marcarDesactualizados(tx, id, DOCUMENTOS_DEL_CRONOGRAMA);
           // CD: sus documentos imprimen las fechas del acta, que hay que revisar (QA 15-12).
           if (esDirecta)
@@ -1128,6 +1145,7 @@ export class ExpedienteContratacionService {
         'El usuario no tiene un Ente asignado para realizar esta acción.',
       );
     }
+    await this.comprobarUnidadContratante(dto.unidadContratanteId, enteId);
 
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -1149,6 +1167,7 @@ export class ExpedienteContratacionService {
           data: {
             descripcionObjeto: dto.descripcionObjeto,
             causalProcedenciaMe: dto.causalProcedenciaMe,
+            unidadContratanteId: dto.unidadContratanteId,
             codigoNomenclatura: dto.codigoNomenclatura,
             enteId,
             modalidadId: modalidad.id,

@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { enteroALetras } from '../common/utils/numero-a-letras.util';
+import { cantidadME, cantidadTexto, firmaUnidad1, totalesME } from './fase1';
 import type { ContextoME, DocumentoME, ParcialME, ResultadoME } from './tipos';
 
 const texto = z.string().max(12000).default('');
@@ -11,7 +13,7 @@ const archivo = z.object({ id: identificador, nombre: z.string().min(1).max(255)
 
 export const linea3 = z.object({
   id: identificador,
-  cantidad: z.number().int().nonnegative().max(1e9),
+  cantidad: cantidadME,
   precio: monto,
 });
 export const fallo3 = z.object({
@@ -39,7 +41,8 @@ export const medios3 = [
   'Remisión física y digital al expediente de Auditoría Interna',
 ] as const;
 export const esquema3 = z.object({
-  caracter: z.enum(['TOTAL', 'PARCIAL']).default('TOTAL'),
+  // Sin valor por defecto: la clave falta hasta que alguien elige.
+  caracter: z.enum(['TOTAL', 'PARCIAL']).optional(),
   decisiones: z.array(fallo3).max(500).default([]),
   informe: z
     .object({
@@ -55,6 +58,8 @@ export const esquema3 = z.object({
       fecha,
       analista: referencia,
       cargo: referencia,
+      renglonesSinAdjudicar: z.boolean().optional(),
+      firmaAnalista: z.boolean().optional(),
       generado: z.boolean().default(false),
     })
     .prefault({}),
@@ -67,7 +72,7 @@ export const esquema3 = z.object({
       codigo: referencia,
       fecha,
       motivacion: texto,
-      medio: z.enum(medios3).default(medios3[0]),
+      medio: z.enum(medios3).optional(),
       oficio: referencia,
       fechaOficio: fecha,
       generada: z.boolean().default(false),
@@ -82,6 +87,20 @@ export const valor3 = (n: number, ctx: ContextoME) =>
   (ctx.actividades?.moneda || 'Bs.') +
   ' ' +
   n.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** «CIEN BOLÍVARES CON 50/100», en la moneda del procedimiento. */
+export function letras3(monto: number, ctx: ContextoME) {
+  const centimos = Math.round(Math.abs(monto) * 100);
+  const moneda = ctx.actividades?.moneda;
+  return (
+    enteroALetras(Math.floor(centimos / 100)) +
+    (moneda === 'USD' ? ' DÓLARES ESTADOUNIDENSES' : moneda === 'EUR' ? ' EUROS' : ' BOLÍVARES') +
+    ' CON ' +
+    String(centimos % 100).padStart(2, '0') +
+    '/100'
+  );
+}
+export const montoLetras3 = (n: number, ctx: ContextoME) =>
+  valor3(n, ctx) + ' (' + letras3(n, ctx) + ')';
 export const base3 = (d: Decision3) =>
   redondear3(d.renglones.reduce((s, r) => s + redondear3(r.cantidad * r.precio), 0));
 export const total3 = (d: Decision3) => redondear3(base3(d) + d.tributos);
@@ -112,12 +131,41 @@ export function resumenEconomico3(datos: Fase3Data, ctx: ContextoME) {
   const base = redondear3(ganadores.reduce((s, d) => s + base3(d), 0));
   const tributos = redondear3(ganadores.reduce((s, d) => s + d.tributos, 0));
   const total = redondear3(base + tributos);
-  const pb = redondear3(ctx.renglones.reduce((s, r) => s + redondear3(r.cantidad * r.precio), 0));
-  const desv = pb ? redondear3(((base - pb) * 100) / pb) : 0;
+  // Total con tributos contra el presupuesto base con IVA.
+  const pb = (ctx.presupuesto ?? totalesME(ctx.renglones)).total;
+  const desv = pb ? redondear3(((total - pb) * 100) / pb) : 0;
   const moneda = ctx.actividades?.moneda;
   const factor = moneda === 'USD' ? ctx.tasaReferencialBcv : moneda === 'EUR' ? 0 : 1;
   const ucau = factor && ctx.valorUcau > 0 ? redondear3((total * factor) / ctx.valorUcau) : null;
   return { base, tributos, total, pb, desv, ucau };
+}
+
+/** Dictamen de mercado con los tres literales del documento. */
+export function mercado3(
+  { total, pb, desv }: { total: number; pb: number; desv: number },
+  ctx: ContextoME,
+) {
+  if (total <= pb) return 'AJUSTADO AL PRESUPUESTO BASE';
+  const tope = ctx.topes?.desviacion ?? 0;
+  return tope > 0 && desv > tope
+    ? 'ALERTA: EXCEDE DESVIACIÓN REFERENCIAL — REQUIERE JUSTIFICACIÓN RIGUROSA'
+    : 'SUPERIOR AL PRESUPUESTO BASE — SUJETO A JUSTIFICACIÓN TÉCNICA';
+}
+const tope3 = (valor: number, tope: number | undefined) =>
+  !tope
+    ? ''
+    : valor <= tope
+      ? ' · CONFORME A REFERENCIA'
+      : ' · EXCEDE REFERENCIA — JUSTIFICADO EN ANÁLISIS';
+
+/** La autorización de la APN de la resolución o, si no se escribió, la del micromódulo 1. */
+export function apn3({ resolucion: r }: Fase3Data, { actividades: a }: ContextoME) {
+  return {
+    estado: r.estadoApn || a?.autorizacionCentral || '',
+    numero: r.numeroApn.trim() || a?.numeroAutorizacion || '',
+    fecha: r.fechaApn || a?.fechaAutorizacion || '',
+    organo: r.organo.trim() || a?.organoAutoriza || '',
+  };
 }
 
 export function remanentes3(datos: Fase3Data, ctx: ContextoME) {
@@ -125,9 +173,14 @@ export function remanentes3(datos: Fase3Data, ctx: ContextoME) {
   for (const d of adjudicados3(datos))
     for (const r of d.renglones) usadas.set(r.id, (usadas.get(r.id) ?? 0) + r.cantidad);
   return ctx.renglones
-    .map((r) => ({ ...r, cantidad: r.cantidad - (usadas.get(r.id) ?? 0) }))
+    .map((r) => ({ ...r, cantidad: redondear3(r.cantidad - (usadas.get(r.id) ?? 0)) }))
     .filter((r) => r.cantidad !== 0);
 }
+
+/** La cédula del dictamen o, si no se escribió, la del proveedor en la Fase 1. */
+export const cedula3 = (d: Decision3, ctx: ContextoME) =>
+  d.cedula.trim() ||
+  (ctx.proveedores.find((p) => p.id === d.proveedorId)?.cedulaRepresentante ?? '').trim();
 
 export function revisarDecision3(d: Decision3, datos: Fase3Data, ctx: ContextoME) {
   const oferta = ctx.ofertas.find((o) => o.proveedorId === d.proveedorId && o.apto);
@@ -137,7 +190,7 @@ export function revisarDecision3(d: Decision3, datos: Fase3Data, ctx: ContextoME
   if (d.decision === 'NO_ADJUDICADO')
     return d.causa.trim() ? undefined : 'Motive la no adjudicación.';
 
-  if (!d.cedula.trim() || !d.partidas.trim() || !d.plazo.trim() || !d.analisis.trim())
+  if (!cedula3(d, ctx) || !d.partidas.trim() || !d.plazo.trim() || !d.analisis.trim())
     return 'Complete la cédula, las partidas, el plazo y el análisis de costos.';
   if (
     !d.renglones.length ||
@@ -147,11 +200,11 @@ export function revisarDecision3(d: Decision3, datos: Fase3Data, ctx: ContextoME
         r.cantidad <= 0 ||
         r.precio <= 0 ||
         !Number.isSafeInteger(Math.round(r.cantidad * r.precio * 100)) ||
-        !Number.isInteger(r.cantidad),
+        r.cantidad !== redondear3(r.cantidad),
     ) ||
     new Set(d.renglones.map((r) => r.id)).size !== d.renglones.length
   )
-    return 'Indique renglones vigentes y sin duplicar con cantidades enteras y precios positivos.';
+    return 'Indique renglones vigentes y sin duplicar, con cantidades y precios positivos.';
   if (base3(d) <= 0 || total3(d) > 1e12 || d.tributos !== redondear3(d.tributos))
     return 'Verifique la base adjudicada y los tributos (máximo dos decimales).';
   if (datos.caracter === 'PARCIAL') {
@@ -181,6 +234,7 @@ export function revisar3(datos: Fase3Data, ctx: ContextoME) {
   const i = datos.informe,
     r = datos.resolucion,
     total = resumenEconomico3(datos, ctx).total;
+  if (!datos.caracter) decisiones.push('Elija el carácter de la adjudicación, total o parcial.');
   if (!adjudicados.length) decisiones.push('Seleccione al menos un adjudicatario conforme.');
   if (new Set(datos.decisiones.map((d) => d.proveedorId)).size !== datos.decisiones.length)
     decisiones.push('No duplique dictámenes por proveedor.');
@@ -216,15 +270,14 @@ export function revisar3(datos: Fase3Data, ctx: ContextoME) {
     informe.push(
       'Registre número y fecha del informe, sin anticipar el CDP ni el informe técnico.',
     );
+  if (i.firmaAnalista && !i.analista.trim())
+    informe.push('Indique el analista que firma el informe.');
   if (Boolean(i.analista.trim()) !== Boolean(i.cargo.trim()))
     informe.push('Indique nombre y cargo del analista o deje ambos en blanco.');
+  const apn = apn3(datos, ctx);
   if (
     precisaApn3(ctx) &&
-    (r.estadoApn !== 'OTORGADA' ||
-      !r.numeroApn.trim() ||
-      !r.fechaApn ||
-      !r.organo.trim() ||
-      r.fechaApn > r.fecha)
+    (apn.estado !== 'OTORGADA' || !apn.numero || !apn.fecha || !apn.organo || apn.fecha > r.fecha)
   )
     resolucion.push(
       'La autorización previa de la APN debe estar otorgada y documentada antes de resolver.',
@@ -233,6 +286,7 @@ export function revisar3(datos: Fase3Data, ctx: ContextoME) {
     resolucion.push(
       'Indique número, motivación y fecha de resolución igual o posterior al informe.',
     );
+  if (!r.medio) resolucion.push('Elija el medio de remisión a Auditoría Interna.');
   if (!r.oficio.trim() || !r.fechaOficio || r.fechaOficio < r.fecha)
     resolucion.push('Indique el oficio y su fecha igual o posterior a la resolución.');
   if (adjudicados.some((d) => !correoValido3(d.correo)))
@@ -246,28 +300,51 @@ export const ordinales3 = (lineas: string[]) =>
   lineas
     .filter(Boolean)
     .map((l, i) => ['PRIMERO', 'SEGUNDO', 'TERCERO', 'CUARTO', 'QUINTO'][i] + '. ' + l);
+export const recursosLopa =
+  'Contra este acto procede el Recurso de Reconsideración dentro de los quince (15) días hábiles siguientes a su notificación (Art. 94 LOPA) y la vía contencioso-administrativa (Art. 32 LOJCA).';
 export const pieAcuse3 = [
   'Recibido por _____________________     C.I. _____________________',
   'Firma y sello _____________________     Fecha y hora _____________________',
 ];
 
+// Del documento: fiel cumplimiento sobre el total, laboral sobre la mano de obra, anticipo y CRS
+// sobre la base.
 export function garantias3(d: Decision3, ctx: ContextoME) {
   const condiciones = ctx.condiciones;
+  const parte = (sobre: number, porcentaje: number) =>
+    montoLetras3(redondear3((sobre * porcentaje) / 100), ctx);
   const lineas = garantia3(ctx, d.proveedorId).map((g) => {
     const porcentaje = Number(g.match(/([\d.,]+)\s*%/)?.[1].replace(',', '.'));
-    if (!porcentaje || !/laboral|fiel cumplimiento/i.test(g)) return g;
-    return (
-      g + ' · ' + valor3(((/laboral/i.test(g) ? d.manoObra : total3(d)) * porcentaje) / 100, ctx)
-    );
+    const sobre = /laboral/i.test(g)
+      ? d.manoObra
+      : /fiel cumplimiento/i.test(g)
+        ? total3(d)
+        : /anticipo/i.test(g)
+          ? base3(d)
+          : null;
+    return !porcentaje || sobre === null ? g : g + ' · ' + parte(sobre, porcentaje);
   });
   if (condiciones?.crs && ctx.proveedores.find((p) => p.id === d.proveedorId)?.tipo !== 'PUBLICO')
     lineas.push(
       'Compromiso de responsabilidad social (' +
         condiciones.crs +
         ' %) · ' +
-        valor3((base3(d) * condiciones.crs) / 100, ctx),
+        parte(base3(d), condiciones.crs),
     );
   return lineas;
+}
+
+function montosGarantias3(d: Decision3, ctx: ContextoME) {
+  const g = garantia3(ctx, d.proveedorId).length ? ctx.garantiasExigidas : undefined;
+  const parte = (sobre: number, porcentaje: number | null) =>
+    porcentaje === null ? undefined : redondear3((sobre * porcentaje) / 100);
+  return (
+    g && {
+      fielCumplimiento: parte(total3(d), g.fielCumplimiento),
+      laboral: parte(d.manoObra, g.laboral),
+      anticipo: parte(base3(d), g.anticipo),
+    }
+  );
 }
 
 export function evaluar3(datos: Fase3Data, ctx: ContextoME): ResultadoME {
@@ -288,14 +365,14 @@ export function evaluar3(datos: Fase3Data, ctx: ContextoME): ResultadoME {
     'Representación · ' +
       (proveedor(d).representante || proveedor(d).nombre) +
       ' · C.I. ' +
-      d.cedula,
+      cedula3(d, ctx),
     datos.caracter === 'TOTAL' ? 'Totalidad del objeto' : d.alcance,
     ...d.renglones.map((x) => {
       const item = ctx.renglones.find((t) => t.id === x.id)!;
       return (
         item.descripcion +
         ' · ' +
-        x.cantidad +
+        cantidadTexto(x.cantidad) +
         ' ' +
         item.unidad +
         ' × ' +
@@ -309,7 +386,7 @@ export function evaluar3(datos: Fase3Data, ctx: ContextoME): ResultadoME {
       ' · Tributos ' +
       moneda(d.tributos) +
       ' · Total ' +
-      moneda(total3(d)),
+      montoLetras3(total3(d), ctx),
     'Partidas ' + d.partidas + ' · Plazo ' + d.plazo,
     ...garantias3(d, ctx),
   ];
@@ -326,8 +403,17 @@ export function evaluar3(datos: Fase3Data, ctx: ContextoME): ResultadoME {
   const pendientes = remanentes3(datos, ctx);
   const resumen =
     'Total consolidado ' +
-    moneda(sumas.total) +
-    (sumas.ucau !== null ? ' · ' + sumas.ucau + ' UCAU' : '');
+    montoLetras3(sumas.total, ctx) +
+    (sumas.ucau !== null
+      ? ' · ' +
+        sumas.ucau.toLocaleString('es-VE', {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        }) +
+        ' UCAU'
+      : '');
+  const caracter = datos.caracter!.toLowerCase();
+  const apn = apn3(datos, ctx);
   documentos.push({
     clave: 'me-31',
     titulo: '3.1 Informe de análisis y recomendación de adjudicación directa',
@@ -338,6 +424,12 @@ export function evaluar3(datos: Fase3Data, ctx: ContextoME): ResultadoME {
           cdp,
           resumen,
           'Artículo 5 · ' + i.articulo5,
+          'Presupuesto base ' +
+            moneda(sumas.pb) +
+            ' · Desviación ' +
+            cantidadTexto(sumas.desv) +
+            ' % · ' +
+            mercado3(sumas, ctx),
           'Análisis de mercado · ' + i.mercado,
           i.motivacion,
         ].filter(Boolean),
@@ -347,8 +439,12 @@ export function evaluar3(datos: Fase3Data, ctx: ContextoME): ResultadoME {
         lineas: [
           ...lotes[k].lineas,
           d.analisis,
-          d.gastos === null ? '' : 'Gastos administrativos ' + d.gastos + ' %',
-          d.utilidad === null ? '' : 'Utilidad ' + d.utilidad + ' %',
+          d.gastos === null
+            ? ''
+            : 'Gastos administrativos ' + d.gastos + ' %' + tope3(d.gastos, ctx.topes?.gastos),
+          d.utilidad === null
+            ? ''
+            : 'Utilidad ' + d.utilidad + ' %' + tope3(d.utilidad, ctx.topes?.utilidad),
         ].filter(Boolean),
       })),
       ...ofertas3(ctx)
@@ -366,7 +462,9 @@ export function evaluar3(datos: Fase3Data, ctx: ContextoME): ResultadoME {
             {
               titulo: 'Sin adjudicar',
               lineas: [
-                ...pendientes.map((x) => x.descripcion + ' · ' + x.cantidad + ' ' + x.unidad),
+                ...pendientes.map(
+                  (x) => x.descripcion + ' · ' + cantidadTexto(x.cantidad) + ' ' + x.unidad,
+                ),
                 i.motivoSin,
               ],
             },
@@ -374,7 +472,9 @@ export function evaluar3(datos: Fase3Data, ctx: ContextoME): ResultadoME {
         : []),
       {
         titulo: 'Unidad Contratante',
-        lineas: [ctx.unidad, i.analista ? i.analista + ' · ' + i.cargo : ''].filter(Boolean),
+        lineas: [...firmaUnidad1(ctx), i.analista ? i.analista + ' · ' + i.cargo : ''].filter(
+          Boolean,
+        ),
       },
     ],
   });
@@ -391,7 +491,7 @@ export function evaluar3(datos: Fase3Data, ctx: ContextoME): ResultadoME {
           'Visto el informe ' + i.codigo + ' de ' + i.fecha,
           r.motivacion,
           ...(precisaApn3(ctx)
-            ? ['Autorización previa ' + r.numeroApn + ' del ' + r.fechaApn + ' · ' + r.organo]
+            ? ['Autorización previa ' + apn.numero + ' del ' + apn.fecha + ' · ' + apn.organo]
             : []),
         ],
       },
@@ -399,7 +499,7 @@ export function evaluar3(datos: Fase3Data, ctx: ContextoME): ResultadoME {
         titulo: 'Resuelve',
         lineas: ordinales3([
           'Adjudicar en forma ' +
-            datos.caracter.toLowerCase() +
+            caracter +
             ' a ' +
             adjudicados.map(nombre).join(', ') +
             '. ' +
@@ -413,7 +513,7 @@ export function evaluar3(datos: Fase3Data, ctx: ContextoME): ResultadoME {
             : '',
           'Formalizar el instrumento previa consignación de recaudos.',
           'Notificar a los adjudicatarios y remitir copia a Auditoría Interna mediante ' +
-            r.medio.toLowerCase() +
+            r.medio!.toLowerCase() +
             '.',
         ]),
       },
@@ -433,7 +533,7 @@ export function evaluar3(datos: Fase3Data, ctx: ContextoME): ResultadoME {
             nombre(d),
             d.correo,
             'Se notifica la adjudicación ' +
-              datos.caracter.toLowerCase() +
+              caracter +
               ' mediante Resolución N.º ' +
               r.codigo +
               ' de fecha ' +
@@ -442,6 +542,7 @@ export function evaluar3(datos: Fase3Data, ctx: ContextoME): ResultadoME {
           ].filter(Boolean),
         },
         lotes[k],
+        { titulo: 'Recursos', lineas: [recursosLopa] },
         { titulo: 'Acuse de recibo', lineas: pieAcuse3 },
       ],
     });
@@ -455,10 +556,15 @@ export function resumen3(datos: Fase3Data, ctx: ContextoME): ParcialME {
       .filter((d) => ofertas3(ctx).some((o) => o.proveedorId === d.proveedorId))
       .map((d) => ({
         proveedorId: d.proveedorId,
+        domicilio: ctx.proveedores.find((p) => p.id === d.proveedorId)?.direccion,
+        representante: ctx.proveedores.find((p) => p.id === d.proveedorId)?.representante,
         renglones: d.renglones,
+        base: base3(d),
         total: total3(d),
+        garantias: garantias3(d, ctx),
+        montosGarantias: montosGarantias3(d, ctx),
         tributos: d.tributos,
-        cedula: d.cedula,
+        cedula: cedula3(d, ctx),
         partidas: d.partidas,
         plazo: d.plazo,
         garantiaMantenimiento: garantia3(ctx, d.proveedorId).some((g) => /mantenimiento/i.test(g))
@@ -466,6 +572,7 @@ export function resumen3(datos: Fase3Data, ctx: ContextoME): ParcialME {
           : '',
         notificacion: oficio3(datos, d.proveedorId),
       })),
+    caracter: datos.caracter,
     cdp: datos.informe.cdp,
     resolucion: datos.resolucion.codigo,
     fechaResolucion: datos.resolucion.fecha,

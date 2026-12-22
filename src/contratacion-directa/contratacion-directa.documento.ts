@@ -1,22 +1,29 @@
 import type { Prisma } from '@prisma/client';
 import PDFDocument from 'pdfkit';
 import PizZip from 'pizzip';
+import type { ParrafoRico, TramoRico } from '../common/utils/texto-rico.util';
 
 export const MIME_DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 export interface SeccionDirecta {
   titulo: string;
   lineas: string[];
+  /** Párrafos con negrita, cursiva, subrayado y viñetas; van después de las líneas. */
+  ricas?: ParrafoRico[];
 }
 
 function xml(texto: string) {
-  return texto
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '')
-    .replace(
-      /[&<>"']/g,
-      (caracter) =>
-        ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[caracter]!,
-    );
+  return (
+    texto
+      // XML 1.0 no admite los caracteres de control: se quitan a propósito.
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '')
+      .replace(
+        /[&<>"']/g,
+        (caracter) =>
+          ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[caracter]!,
+      )
+  );
 }
 
 function parrafo(texto: string, negrita = false) {
@@ -27,6 +34,19 @@ function parrafo(texto: string, negrita = false) {
         `<w:r>${negrita ? '<w:rPr><w:b/></w:rPr>' : ''}<w:t xml:space="preserve">${xml(linea)}</w:t></w:r>`,
     );
   return `<w:p>${runs.join('<w:r><w:br/></w:r>')}</w:p>`;
+}
+
+function parrafoRico({ vineta, tramos }: ParrafoRico) {
+  const runs = tramos.map((t) => {
+    const formato =
+      (t.negrita ? '<w:b/>' : '') +
+      (t.cursiva ? '<w:i/>' : '') +
+      (t.subrayado ? '<w:u w:val="single"/>' : '');
+    return `<w:r>${formato && `<w:rPr>${formato}</w:rPr>`}<w:t xml:space="preserve">${xml(t.texto)}</w:t></w:r>`;
+  });
+  return vineta
+    ? `<w:p><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr><w:r><w:t>${vineta}</w:t></w:r><w:r><w:tab/></w:r>${runs.join('')}</w:p>`
+    : `<w:p>${runs.join('')}</w:p>`;
 }
 
 export function crearDocxDirecta(titulo: string, secciones: SeccionDirecta[]) {
@@ -50,7 +70,9 @@ export function crearDocxDirecta(titulo: string, secciones: SeccionDirecta[]) {
   const contenido = secciones
     .map(
       (seccion) =>
-        parrafo(seccion.titulo, true) + seccion.lineas.map((linea) => parrafo(linea)).join(''),
+        parrafo(seccion.titulo, true) +
+        seccion.lineas.map((linea) => parrafo(linea)).join('') +
+        (seccion.ricas ?? []).map(parrafoRico).join(''),
     )
     .join('');
   zip.file(
@@ -77,6 +99,23 @@ export function crearPdfDirecta(hojas: { titulo: string; secciones: SeccionDirec
         doc.font('Helvetica-Bold').fontSize(12).text(seccion.titulo);
         doc.font('Helvetica').fontSize(11);
         for (const linea of seccion.lineas) doc.text(linea);
+        for (const { vineta, tramos } of seccion.ricas ?? []) {
+          const partes = vineta ? [{ texto: vineta + ' ' }, ...tramos] : tramos;
+          partes.forEach((t: TramoRico, k) =>
+            doc
+              .font(
+                'Helvetica' +
+                  (t.negrita || t.cursiva ? '-' : '') +
+                  (t.negrita ? 'Bold' : '') +
+                  (t.cursiva ? 'Oblique' : ''),
+              )
+              .text(t.texto, {
+                continued: k < partes.length - 1,
+                underline: !!t.subrayado,
+                indent: k === 0 && vineta ? 18 : 0,
+              }),
+          );
+        }
         doc.moveDown();
       }
     }

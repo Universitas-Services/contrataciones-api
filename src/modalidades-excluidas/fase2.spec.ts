@@ -97,6 +97,7 @@ describe('Fase 2 de modalidades excluidas', () => {
       { monto: -1 },
       { tributos: 0.999 },
       { plazo: 1.5 },
+      { plazo: 'x'.repeat(151) },
       { vigencia: 0 },
     ]) {
       expect(
@@ -205,10 +206,12 @@ describe('Fase 2 de modalidades excluidas', () => {
   it('la inhabilitación o el incumplimiento financiero detienen la evaluación legal', () => {
     const d = ejemplo2(contexto),
       l = d.ofertas[0].legal;
+    // Lo exigido en la fase 1 no contradice el resultado de la consulta.
     l.inscripcion = dimensiones.inscripcion[1];
-    expect(panel2(d, contexto).legalLista).toBe(false);
-    l.inscripcion = dimensiones.inscripcion[0];
+    expect(panel2(d, contexto).filas[0].legal).toBe('Apta');
     l.habilitacion = dimensiones.habilitacion[2];
+    expect(panel2(d, contexto).filas[0].legal).toBe('Apta');
+    l.habilitacion = dimensiones.habilitacion[3];
     expect(panel2(d, contexto).causal).toBe(causales[1]);
     l.habilitacion = dimensiones.habilitacion[0];
     l.financiera = 'No cumple';
@@ -248,6 +251,45 @@ describe('Fase 2 de modalidades excluidas', () => {
     t.tramite.resultado = subsanaciones[2];
     expect(panel2(d, ctx).causal).toBe(causales[2]);
     expect(cerrar(d, causales[2]).desierto).toBe(true);
+  });
+  it('admite plazo y vigencia escritos e imprime los textos del documento', () => {
+    const d = ejemplo2(contexto),
+      r = d.ofertas[0].recepcion;
+    r.plazo = '45 días hábiles';
+    const texto = JSON.stringify(evaluar2(d, contexto).documentos);
+    expect(texto).toContain(
+      'Plazo de ejecución — 45 días hábiles. Vigencia de la oferta — 15 días.',
+    );
+    expect(texto).toContain(
+      'Inscripción — Verificada - Vigente. Actualización — Actualizada y Vigente.',
+    );
+    expect(texto).toContain('Dictamen legal — APTO LEGAL');
+    expect(texto).toContain('Dictamen técnico — CONFORME TÉCNICAMENTE');
+    expect(resumen2(d, contexto).ofertas?.[0]).toMatchObject({
+      plazo: '45 días hábiles',
+      vigencia: 15,
+    });
+    r.plazo = '';
+    expect(evaluar2(d, contexto).documentos).toHaveLength(0);
+  });
+  it('no fecha el acta ni el informe antes de vencer los plazos de subsanación', () => {
+    const d = ejemplo2(contexto),
+      { legal, tecnica } = d.ofertas[0];
+    const t = {
+      solicitado: true,
+      detalle: 'Aclare la firma',
+      solicitud: dia,
+      limite: '2026-12-20',
+      resultado: subsanaciones[1],
+    };
+    Object.assign(legal.tramite, t);
+    expect(evaluar2(d, contexto).errores.join()).toContain('subsanación (2026-12-20)');
+    d.acta.fecha = d.informe.fecha = '2026-12-20';
+    expect(evaluar2(d, contexto).errores).toEqual([]);
+    Object.assign(tecnica.tramite, { ...t, limite: '2026-12-21' });
+    expect(evaluar2(d, contexto).errores.join()).toContain('aclaratoria (2026-12-21)');
+    d.informe.fecha = '2026-12-21';
+    expect(evaluar2(d, contexto).errores).toEqual([]);
   });
   it('condiciona acta e informe a las fechas válidas, recomendaciones y firma completa del especialista', () => {
     const d = ejemplo2(contexto);

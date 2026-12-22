@@ -1,4 +1,5 @@
 import { marcasDeDirecta, pildorasAMarcas } from '../formalizacion-fase4/pildoras.util';
+import { marcasDeExcluida, sinMarcasDeExcluida } from '../modalidades-excluidas/marcas';
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { type ModalidadCatalogoContratacion, Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
@@ -7,7 +8,12 @@ import {
   UpdateClausulaGenericaDto,
   QueryClausulaDto,
 } from './dto/clausula.dto';
-import { filtroModalidad, modalidadesDesdeDto, modalidadLegada } from './modalidad-catalogo.util';
+import {
+  filtroModalidad,
+  modalidadesDesdeDto,
+  modalidadLegada,
+  sinGeneralesRepetidas,
+} from './modalidad-catalogo.util';
 import type { UsuarioActual } from '../common/types/usuario-actual.type';
 import { TokensService } from './tokens.service';
 
@@ -27,9 +33,11 @@ export class ClausulasGenericasService {
    * se colara uno inválido, el documento final saldría con el corchete crudo
    * sin que nadie lo note.
    */
-  private assertTokensValidos(cuerpo?: string) {
+  private assertTokensValidos(cuerpo: string | undefined, excluidas: boolean) {
     if (!cuerpo) return;
-    const resultado = this.tokens.validar(cuerpo);
+    const marcas = pildorasAMarcas(cuerpo);
+    // Las marcas propias de Modalidades Excluidas no están en el catálogo de CA y CD.
+    const resultado = this.tokens.validar(excluidas ? sinMarcasDeExcluida(marcas) : marcas);
     if (!resultado.valido) {
       throw new BadRequestException({
         message: 'La cláusula contiene datos entre corchetes que no existen.',
@@ -81,6 +89,7 @@ export class ClausulasGenericasService {
     const where: Prisma.ClausulaGenericaWhereInput = {
       deletedAt: null,
       ...filtroModalidad(modalidad),
+      ...(await sinGeneralesRepetidas(this.prisma, modalidad)),
       ...(search && {
         OR: [
           { tituloClausulaGenerica: { contains: search, mode: 'insensitive' } },
@@ -105,7 +114,9 @@ export class ClausulasGenericasService {
         const clausula = this.formatear(c);
         return modalidad === 'CONTRATACION_DIRECTA'
           ? { ...clausula, cuerpo: marcasDeDirecta(clausula.cuerpo) }
-          : clausula;
+          : modalidad === 'MODALIDADES_EXCLUIDAS'
+            ? { ...clausula, cuerpo: marcasDeExcluida(clausula.cuerpo) }
+            : clausula;
       }),
       meta: { total, page, lastPage: Math.ceil(total / limit) },
     };
@@ -120,8 +131,8 @@ export class ClausulasGenericasService {
   }
 
   async create(dto: CreateClausulaGenericaDto, user: UsuarioActual) {
-    this.assertTokensValidos(dto.cuerpo && pildorasAMarcas(dto.cuerpo));
     const modalidades = modalidadesDesdeDto(dto) ?? [];
+    this.assertTokensValidos(dto.cuerpo, modalidades.includes('MODALIDADES_EXCLUIDAS'));
 
     const adminUniversitasId = await this.resolverAdminUniversitas();
 
@@ -139,10 +150,13 @@ export class ClausulasGenericasService {
   }
 
   async update(id: string, dto: UpdateClausulaGenericaDto, user: UsuarioActual) {
-    this.assertTokensValidos(dto.cuerpo && pildorasAMarcas(dto.cuerpo));
     const modalidades = modalidadesDesdeDto(dto);
 
-    await this.findOne(id);
+    const actual = await this.findOne(id);
+    this.assertTokensValidos(
+      dto.cuerpo,
+      (modalidades ?? actual.modalidades).includes('MODALIDADES_EXCLUIDAS'),
+    );
 
     const clausula = await this.prisma.clausulaGenerica.update({
       where: { id },

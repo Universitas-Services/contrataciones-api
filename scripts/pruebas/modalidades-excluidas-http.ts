@@ -8,7 +8,6 @@ import { ejemplo1 } from '../../src/modalidades-excluidas/fase1.fixture';
 import { ejemplo2 } from '../../src/modalidades-excluidas/fase2.fixture';
 import { ejemplo3 } from '../../src/modalidades-excluidas/fase3.fixture';
 import {
-  ejemplo4,
   ejemplo4Generado,
   ejemplo4Certificado,
   ejemplo4Decaimiento,
@@ -75,7 +74,11 @@ type Lectura = {
   readOnly: boolean;
   cerrada: boolean;
   finalizado: boolean;
+  motivoCierre: string | null;
+  documentosDesactualizados: string[];
+  fasesIncompletas: number[];
 };
+type Ficha = { data: { estatusProceso: string; flujoMe: { motivoCierre: string | null } } };
 
 async function probarPermisos(
   enteId: string,
@@ -88,10 +91,28 @@ async function probarPermisos(
   const sobre = { revision, cerrar: false, datos: {} };
   const doc = ruta(2) + '/documentos/informe_conformidad_tecnica_me/pdf';
   const anexo = ruta(1) + '/archivos/' + archivo.id;
+  // Los usuarios de prueba solo viven durante esta comprobación y no tocan los que ya existen.
+  const password = randomUUID();
+  const passwordHash = await hash(password, 10);
+  const usuario = (enteId: string, rol: 'EJECUTOR' | 'VISUALIZADOR') =>
+    db.usuario.create({
+      data: {
+        enteId,
+        nombre: 'Usuario',
+        apellido: 'Prueba',
+        rol,
+        activo: true,
+        cambioPasswordDefault: true,
+        email: 'qa-me-' + randomUUID() + '@example.org',
+        passwordHash,
+      },
+      select: { id: true, email: true },
+    });
+  const lector = await usuario(enteId, 'VISUALIZADOR');
   try {
     const visor = await http<{ access_token: string }>('POST', '/auth/login', {
-      email: process.env.ME_TEST_VIEWER_EMAIL ?? 'visualizador@miranda.gob.ve',
-      password: process.env.ME_TEST_VIEWER_PASSWORD ?? 'miranda123',
+      email: lector.email,
+      password,
     });
     token = visor.access_token;
     assert((await http<Lectura>('GET', ruta(2))).readOnly);
@@ -101,26 +122,11 @@ async function probarPermisos(
     await http('PUT', ruta(2), sobre, 403);
     await http('POST', ruta(2) + '/archivos', adjunto, 403);
 
-    // El segundo ente de la semilla no tiene usuarios. El ejecutor de prueba solo vive
-    // durante esta comprobación y no modifica usuarios ni permisos preexistentes.
     const otro = await db.entePublico.findFirstOrThrow({
       where: { id: { not: enteId }, deletedAt: null },
       select: { id: true },
     });
-    const password = randomUUID();
-    const actor = await db.usuario.create({
-      data: {
-        enteId: otro.id,
-        nombre: 'Ejecutor',
-        apellido: 'Prueba',
-        rol: 'EJECUTOR',
-        activo: true,
-        cambioPasswordDefault: true,
-        email: 'qa-me-' + randomUUID() + '@example.org',
-        passwordHash: await hash(password, 10),
-      },
-      select: { id: true, email: true },
-    });
+    const actor = await usuario(otro.id, 'EJECUTOR');
     try {
       const externo = await http<{ access_token: string }>('POST', '/auth/login', {
         email: actor.email,
@@ -134,6 +140,7 @@ async function probarPermisos(
     }
   } finally {
     token = original;
+    await db.usuario.delete({ where: { id: lector.id } });
   }
   assert.equal((await http<Lectura>('GET', ruta(2))).revision, revision);
 }
@@ -209,6 +216,9 @@ async function recorrido() {
   const enteId = login.user.ente.id;
   const where = { enteId, deletedAt: null };
   const autoridadId = (await db.maximaAutoridad.findFirstOrThrow({ where })).id;
+  const unidadContratanteId = (
+    await db.unidadContratante.findFirstOrThrow({ where: { ...where, activa: true } })
+  ).id;
   const unidadUsuariaId = (await db.unidadUsuaria.findFirstOrThrow({ where })).id;
   const pdf = new Uint8Array(await crearPdfDirecta([{ titulo: 'Anexo de prueba', secciones: [] }]));
   const adjuntar = (bytes: Uint8Array<ArrayBuffer>) => {
@@ -253,7 +263,19 @@ async function recorrido() {
       cerrar: boolean,
       status?: number,
     ) => http<Lectura>('PUT', ruta(fase), { revision, datos, cerrar }, status);
+    const comprobarEstatus = async (estatus: string, motivo: string | null = null) => {
+      const { data } = await http<Ficha>('GET', ficha);
+      assert.deepEqual([data.estatusProceso, data.flujoMe.motivoCierre], [estatus, motivo]);
+    };
     await http('PATCH', ficha, { autoridadId, unidadUsuariaId });
+    // Una unidad que no es del ente se rechaza; la propia vuelve en el GET y sale en los documentos.
+    await http('PATCH', ficha, { unidadContratanteId: randomUUID() }, 400);
+    await http('PATCH', ficha, { unidadContratanteId });
+    assert.equal(
+      (await http<{ data: { unidadContratanteId: string } }>('GET', ficha)).data
+        .unidadContratanteId,
+      unidadContratanteId,
+    );
     await http(
       'PUT',
       ficha + '/cronograma',
@@ -263,6 +285,7 @@ async function recorrido() {
     await http('PUT', ficha + '/cronograma', cronograma);
     const uno = await leer(1);
     assert.equal(uno.ctx.causal, borrador.causalProcedenciaMe);
+    assert(uno.ctx.unidadContratante?.nombre);
     assert.equal(uno.ctx.fechas.fecVerificacionRecaudosMe, '2026-12-16');
     await http('GET', ruta(2), undefined, 409);
     await guardar(1, uno.revision, {}, true, 400);
@@ -288,13 +311,34 @@ async function recorrido() {
       d.clausulas.push({
         titulo: borrador.codigoNomenclatura,
         texto: 'Condiciones para el ente',
+        html: '<p>Condiciones <strong>para [OBJETO]</strong></p><ul><li><p>Primera</p></li></ul>',
         alcance: 'MODALIDAD',
       });
+      const catalogo = await http<{ data: { titulo: string; cuerpo: string }[] }>(
+        'GET',
+        '/biblioteca/clausulas-genericas?modalidad=MODALIDADES_EXCLUIDAS&limit=100',
+      );
+      assert.equal(catalogo.data.length, 22);
+      assert(!/[{}]/.test(JSON.stringify(catalogo.data.map((c) => c.cuerpo))));
+      assert.equal(new Set(catalogo.data.map((c) => c.titulo)).size, 22);
+      d.clausulas.push(
+        ...catalogo.data.map((c) => ({
+          titulo: c.titulo,
+          texto: c.cuerpo,
+          alcance: 'EXPEDIENTE' as const,
+        })),
+      );
     }
     if (caso === 'rechazado') {
       await guardar(1, uno.revision, { ...d, decision: 'NO_AUTORIZADO' }, false);
-      assert((await leer(1)).readOnly);
+      const cerrado = await leer(1);
+      assert(cerrado.readOnly);
+      assert.equal(cerrado.motivoCierre, 'NO_AUTORIZADO');
+      await comprobarEstatus('CERRADO', 'NO_AUTORIZADO');
+      assert.equal(await db.emisionExcluida.count({ where: { expedienteId: id } }), 1);
+      await http('GET', ruta(1) + '/documentos/punto-cuenta/docx');
       await http('PATCH', ficha, { descripcionObjeto: 'No permitido' }, 409);
+      await guardar(1, cerrado.revision, d, false, 409);
       console.log(caso, id);
       continue;
     }
@@ -303,11 +347,31 @@ async function recorrido() {
     const avance = await guardar(1, draft.revision, d, true);
     assert.equal(avance.faseActual, 2);
     const doc = ruta(1) + '/documentos/condiciones/';
-    assert(new PizZip(await http<Buffer>('GET', doc + 'docx')).file('word/document.xml'));
+    assert(
+      new PizZip(await http<Buffer>('GET', doc + 'docx'))
+        .file('word/document.xml')
+        ?.asText()
+        .includes(uno.ctx.unidadContratante.nombre),
+    );
     assert.equal((await http<Buffer>('GET', doc + 'pdf')).subarray(0, 5).toString(), '%PDF-');
     if (caso === 'contrato') {
-      const consulta = await http<{ biblioteca: { titulo: string }[] }>('GET', ruta(1));
-      assert(consulta.biblioteca.some((c) => c.titulo === borrador.codigoNomenclatura));
+      const consulta = await http<{ biblioteca: { titulo: string; html: string }[] }>(
+        'GET',
+        ruta(1),
+      );
+      // Guardada con su marca y su formato, no con los datos de este expediente.
+      assert(
+        consulta.biblioteca
+          .find((c) => c.titulo === borrador.codigoNomenclatura)
+          ?.html.includes('<strong>para [OBJETO]</strong>'),
+      );
+      const word = new PizZip(await http<Buffer>('GET', ruta(1) + '/documentos/modelo/docx'))
+        .file('word/document.xml')!
+        .asText();
+      assert(
+        word.includes('<w:b/></w:rPr><w:t xml:space="preserve">para ' + borrador.descripcionObjeto),
+      );
+      assert(word.includes('<w:t>•</w:t>') && word.includes('no se exige la constitución'));
       assert(
         !consulta.biblioteca.some(
           (c) => c.titulo === 'Objeto' && 'texto' in c && c.texto === borrador.descripcionObjeto,
@@ -316,6 +380,7 @@ async function recorrido() {
     }
     const dos = await leer(2);
     const cotizacion = ejemplo2(dos.ctx);
+    cotizacion.ofertas[0].recepcion.plazo = '45 días hábiles';
     if (caso === 'fallido') {
       const datos = {
         ...cotizacion,
@@ -329,10 +394,14 @@ async function recorrido() {
           instrucciones: 'Archivar.',
         },
       };
+      // Confirmar el procedimiento fallido es definitivo aunque la fase no se mande cerrar.
       const fallido = await guardar(2, dos.revision, datos, false);
-      const revertido = await guardar(2, fallido.revision, cotizacion, false);
-      assert((await guardar(2, revertido.revision, datos, true)).finalizado);
+      assert(fallido.finalizado);
+      await guardar(2, fallido.revision, cotizacion, false, 409);
+      await guardar(1, fallido.revision, d, false, 409);
       await http('GET', ruta(3), undefined, 409);
+      await comprobarEstatus('CERRADO', 'CERRADO_FALLIDO_FASE2');
+      await http('GET', ruta(2) + '/documentos/informe_procedimiento_fallido_me/docx');
       console.log(caso, id);
       continue;
     }
@@ -361,6 +430,7 @@ async function recorrido() {
       await guardar(3, tres.revision, adjudicar, true);
       const cuatro = await leer(4);
       const { ctx } = cuatro;
+      assert.equal(ctx.caracter, 'PARCIAL');
       assert.deepEqual(
         ctx.adjudicaciones.map((a) => [a.proveedorId, a.renglones[0].cantidad, a.total]),
         [
@@ -378,21 +448,32 @@ async function recorrido() {
       const incorrecto = structuredClone(parcial);
       incorrecto.lotes[0].cierre.parcial = false;
       await guardar(4, preparado.revision, incorrecto, false, 409);
-      await guardar(4, preparado.revision, parcial, true, 400);
       const pendiente = await guardar(4, preparado.revision, parcial, false);
       assert(!pendiente.finalizado);
-      assert((await leer(3)).readOnly);
+      await comprobarEstatus('CONTRATADO');
+      // Con un lote formalizado y otro decaído, todo sigue editable.
+      assert(!(await leer(3)).readOnly);
       assert(!(await leer(4)).readOnly);
-      await guardar(3, pendiente.revision, adjudicar, false, 409);
+      assert.equal(
+        (await guardar(3, pendiente.revision, adjudicar, false)).revision,
+        pendiente.revision,
+      );
       await guardar(4, pendiente.revision, preparar, false, 409);
-      const firmado = ejemplo4(ctx).lotes[1];
+      await http('DELETE', ficha, undefined, 409);
+      // El front todavía manda «Firmado» al cerrar: se guarda como instrumento generado.
+      const firmado = {
+        ...preparar.lotes[1],
+        estado: 'FIRMADO',
+        fechaFirma: preparar.lotes[1].fecha,
+      };
       const fin = await guardar(4, pendiente.revision, { lotes: [decaido, firmado] }, true);
       assert(fin.finalizado);
+      await comprobarEstatus('CERRADO', 'EXPEDIENTE_EN_EJECUCION');
       const consulta = await leer(4);
       assert(consulta.readOnly);
       assert.deepEqual(
         (consulta.datos as typeof parcial).lotes.map((l) => l.estado),
-        ['DECAIDO', 'FIRMADO'],
+        ['DECAIDO', 'GENERADO'],
       );
       for (const [clave, nombre] of [
         ['me-43-1', d.proveedores[0].nombre],
@@ -409,19 +490,82 @@ async function recorrido() {
     await guardar(3, tres.revision, adjudicar, true);
     const cuatro = await leer(4);
     if (caso === 'revision') {
-      await guardar(1, cuatro.revision, { ...d, necesidad: 'Nuevo alcance previsto' }, false);
-      await http('GET', ruta(4), undefined, 409);
-      assert.equal((await leer(1)).faseActual, 1);
+      const lote = ejemplo4Generado(cuatro.ctx);
+      const generado = await guardar(4, cuatro.revision, lote, false);
+      await comprobarEstatus('CONTRATADO');
+      // Editar la ficha y el cronograma no reabre nada: solo marca documentos.
+      await http('PUT', ficha + '/cronograma', {
+        ...cronograma,
+        fechaLimiteFirmaContrato: '2026-12-29',
+      });
+      let primera = await leer(1);
+      assert.deepEqual([primera.faseActual, primera.cerrada], [4, true]);
+      assert.deepEqual(primera.documentosDesactualizados, ['condiciones', 'acta', 'invitacion-p1']);
+      assert.deepEqual((await leer(3)).documentosDesactualizados, []);
+      await http('PATCH', ficha, { descripcionObjeto: 'Servicios de asesoría ampliados' });
+      assert.equal((await leer(3)).documentosDesactualizados.length, 3);
+      assert.deepEqual((await leer(4)).documentosDesactualizados, ['me-41a-1']);
+      await comprobarEstatus('CONTRATADO');
+      await guardar(4, generado.revision, lote, false, 409);
+      // Volver a cerrar regenera y limpia la marca, aunque los datos sean los mismos.
+      primera = await leer(1);
+      const emitida = await guardar(1, primera.revision, d, true);
+      assert.deepEqual((await leer(1)).documentosDesactualizados, []);
+      assert.equal(emitida.faseActual, 4);
+      const word = await http<Buffer>('GET', doc + 'docx');
+      assert(new PizZip(word).file('word/document.xml')?.asText().includes('asesoría ampliados'));
+      // Una fase cerrada que queda incompleta sigue cerrada, pero frena emisiones y cierres.
+      const rota = await guardar(1, emitida.revision, { ...d, necesidad: '' }, false);
+      primera = await leer(1);
+      assert.deepEqual([primera.cerrada, primera.fasesIncompletas], [true, [1]]);
+      assert(primera.documentosDesactualizados.includes('condiciones'));
+      assert.deepEqual((await leer(4)).fasesIncompletas, [1]);
+      await guardar(4, rota.revision, lote, true, 409);
+      await http('GET', ruta(4) + '/documentos/me-41a-1/docx', undefined, 409);
+      await comprobarEstatus('CONTRATADO');
+      const sana = await guardar(1, rota.revision, d, true);
+      // El contrato generado admite el decaimiento, y el último decaimiento cierra solo.
+      const conDatos = (origen: typeof lote) => ({
+        lotes: origen.lotes.map((l) => ({
+          ...l,
+          numero: lote.lotes[0].numero,
+          fecha: lote.lotes[0].fecha,
+        })),
+      });
+      const cert = await guardar(
+        4,
+        sana.revision,
+        conDatos(ejemplo4Certificado(cuatro.ctx)),
+        false,
+      );
+      await comprobarEstatus('ADJUDICADO');
+      const decaida = conDatos(ejemplo4Decaimiento(cuatro.ctx));
+      assert((await guardar(4, cert.revision, decaida, false)).finalizado);
+      await comprobarEstatus('CERRADO', 'CERRADO_DECAIMIENTO_FASE4');
+      const resolucion = await http<Buffer>('GET', ruta(4) + '/documentos/me-43-1/docx');
+      assert(new PizZip(resolucion).file('word/document.xml')?.asText().includes('sin efecto'));
       console.log(caso, id);
       continue;
     }
     const decae = caso === 'decaimiento';
     const previo = decae ? ejemplo4Certificado(cuatro.ctx) : ejemplo4Generado(cuatro.ctx);
-    const cierre = decae ? ejemplo4Decaimiento(cuatro.ctx) : ejemplo4(cuatro.ctx);
-    await guardar(4, cuatro.revision, cierre, true, 409);
+    const cierre = decae ? ejemplo4Decaimiento(cuatro.ctx) : previo;
+    if (decae) {
+      await guardar(4, cuatro.revision, cierre, true, 409);
+      const sinCanal = structuredClone(previo);
+      delete sinCanal.lotes[0].certificado.canal;
+      await guardar(4, cuatro.revision, sinCanal, false, 409);
+    }
+    // El contrato se guarda sin fecha: se escribe a mano al firmar.
+    if (caso === 'contrato') previo.lotes[0].fecha = '';
     const generado = await guardar(4, cuatro.revision, previo, false);
+    assert(!generado.finalizado);
     const fin = await guardar(4, generado.revision, cierre, true);
     assert(fin.finalizado);
+    await comprobarEstatus(
+      'CERRADO',
+      decae ? 'CERRADO_DECAIMIENTO_FASE4' : 'EXPEDIENTE_EN_EJECUCION',
+    );
     assert((await leer(1)).readOnly);
     await http('PATCH', ficha, { codigoNomenclatura: 'No debe cambiar' }, 409);
     await http('PUT', ficha + '/cronograma', cronograma, 409);

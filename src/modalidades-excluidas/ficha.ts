@@ -4,15 +4,36 @@ import { BusinessDaysUtil as Dias } from '../common/utils/business-days.util';
 import type { UpdateCronogramaExpedienteDto } from '../expediente-contratacion/dto/update-cronograma.dto';
 
 export const avanceMe = {
-  select: { faseActual: true, revision: true, bloqueo: true, sellada: true, finalizado: true },
+  select: {
+    faseActual: true,
+    revision: true,
+    bloqueo: true,
+    sellada: true,
+    finalizado: true,
+    motivoCierre: true,
+    fases: {
+      select: { fase: true, cerradaAt: true, documentosDesactualizados: true },
+      orderBy: { fase: 'asc' },
+    },
+  },
 } as const;
+
+/** Solo el cierre deja el expediente en consulta; formalizar (CONTRATADO) no lo cierra. */
+export const ESTATUS_CERRADOS_ME = ['ANULADO', 'CERRADO', 'DESIERTO'];
+
+/** Documentos de la Fase 1 que dependen de las fechas del cronograma. */
+const delCronograma = (clave: string) => /^(condiciones|acta|invitacion-.+)$/.test(clave);
 
 export async function bloquearFilaME(tx: Prisma.TransactionClient, id: string) {
   await tx.$queryRaw`SELECT "id_expediente_au_au" FROM "tb_expediente_contratacion"
     WHERE "id_expediente_au_au" = ${id} FOR UPDATE`;
 }
 
-export async function comprobarFichaME(tx: Prisma.TransactionClient, id: string) {
+export async function comprobarFichaME(
+  tx: Prisma.TransactionClient,
+  id: string,
+  cerrados: readonly string[] = ESTATUS_CERRADOS_ME,
+) {
   await bloquearFilaME(tx, id);
   const actual = await tx.expedienteContratacion.findUniqueOrThrow({
     where: { id },
@@ -20,9 +41,8 @@ export async function comprobarFichaME(tx: Prisma.TransactionClient, id: string)
   });
   if (
     actual.deletedAt ||
-    ['ANULADO', 'CERRADO', 'CONTRATADO', 'DESIERTO'].includes(actual.estatusProceso) ||
+    cerrados.includes(actual.estatusProceso) ||
     actual.flujoMe?.bloqueo ||
-    actual.flujoMe?.sellada ||
     actual.flujoMe?.finalizado
   )
     throw new ConflictException(
@@ -30,24 +50,42 @@ export async function comprobarFichaME(tx: Prisma.TransactionClient, id: string)
     );
 }
 
+/**
+ * Editar la ficha no reabre fases ni cambia el avance: marca los documentos ya emitidos que hay
+ * que regenerar. Los datos y actores salen en todos; el cronograma, en los de sus fechas.
+ * Devuelve las claves marcadas. La revisión sube para que una pantalla abierta no guarde encima.
+ */
 export async function revisarDesdeFichaME(
   tx: Prisma.TransactionClient,
   expedienteId: string,
   updatedBy: string,
+  soloCronograma = false,
 ) {
   await tx.modalidadExcluida.upsert({
     where: { expedienteId },
     create: { expedienteId, updatedBy, revision: 1 },
-    update: { faseActual: 1, updatedBy, revision: { increment: 1 } },
+    update: { updatedBy, revision: { increment: 1 } },
   });
-  await tx.faseExcluida.updateMany({
-    where: { expedienteId },
-    data: { cerradaAt: null, updatedBy },
+  const fases = await tx.faseExcluida.findMany({
+    where: { expedienteId, documentosEmitidos: { isEmpty: false } },
+    select: { fase: true, documentosEmitidos: true, documentosDesactualizados: true },
+    orderBy: { fase: 'asc' },
   });
-  await tx.expedienteContratacion.updateMany({
-    where: { id: expedienteId, estatusProceso: { not: 'BORRADOR' } },
-    data: { estatusProceso: 'EN_PREPARACION', updatedBy },
-  });
+  const marcadas: string[] = [];
+  for (const f of fases) {
+    const cambian = soloCronograma
+      ? f.documentosEmitidos.filter(delCronograma)
+      : f.documentosEmitidos;
+    if (!cambian.length) continue;
+    marcadas.push(...cambian);
+    await tx.faseExcluida.update({
+      where: { expedienteId_fase: { expedienteId, fase: f.fase } },
+      data: {
+        documentosDesactualizados: [...new Set([...f.documentosDesactualizados, ...cambian])],
+      },
+    });
+  }
+  return marcadas;
 }
 
 export function validarFechasME(dto: UpdateCronogramaExpedienteDto, feriados: string[]) {

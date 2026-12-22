@@ -2,6 +2,7 @@ import PizZip from 'pizzip';
 import { renderizarPlantillaDirecta, SIN_DATO } from './plantilla-directa';
 import {
   cedula,
+  datosDe,
   designacion,
   datosActaInicio,
   datosActividadesPrevias,
@@ -91,6 +92,31 @@ describe('Documentos de la Fase 1 de Contratación Directa', () => {
       const pc = texto('cd-punto-cuenta.docx', datosPuntoCuenta(ctx));
       expect(pc).toContain('Designado(a) según Acta del CNE N° 1');
       expect(pc).not.toContain('según Proclamado');
+    });
+
+    it('QA 17-12: el Oficio de Remisión nombra los anexos, también los guardados con código', () => {
+      const ctx = contextoFase1('obras');
+      datosDe(ctx, 'intervencion-comision').anexos = [
+        'REQUERIMIENTO',
+        'PUNTO_CUENTA',
+        'ESTUDIO_MERCADO',
+        'CDP',
+        'INEXISTENCIA_ALMACEN',
+        'Constancia de Inexistencia en Almacén.',
+        'Otro soporte',
+      ];
+      expect(datosRemisionComision(ctx).anexos_remision_comision_cd.split('\n')).toEqual([
+        '- Requerimiento Técnico y Justificación.',
+        '- Proyecto de Punto de Cuenta y Acto Motivado.',
+        '- Estudio de Mercado y Análisis de Costos.',
+        '- Certificación de Disponibilidad Presupuestaria (CDP).',
+        '- Constancia de Inexistencia en Almacén.',
+        '- Constancia de Inexistencia en Almacén.',
+        '- Otro soporte',
+      ]);
+      const oficio = texto('cd-remision-comision.docx', datosRemisionComision(ctx));
+      expect(oficio).toContain('- Proyecto de Punto de Cuenta y Acto Motivado.');
+      expect(oficio).not.toMatch(/PUNTO_CUENTA|ESTUDIO_MERCADO|INEXISTENCIA_ALMACEN/);
     });
 
     it('QA 16-12: las Condiciones tienen el encabezado «EVALUACIÓN:»', () => {

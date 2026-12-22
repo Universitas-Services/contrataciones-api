@@ -35,6 +35,7 @@ import { Fase1Module } from './fase1/fase1.module';
 import { CuentasBancariasModule } from './cuentas-bancarias/cuentas-bancarias.module';
 import { FormalizacionFase4Module } from './formalizacion-fase4/formalizacion-fase4.module';
 import { BibliotecaModule } from './biblioteca/biblioteca.module';
+import { BibliotecaContratacionesModule } from './biblioteca-contrataciones/biblioteca-contrataciones.module';
 import { DocumentosEjemploModule } from './documentos-ejemplo/documentos-ejemplo.module';
 import { ComplianceModule } from './compliance/compliance.module';
 import { ContratacionDirectaModule } from './contratacion-directa/contratacion-directa.module';
@@ -69,6 +70,7 @@ import { Fase3DirectaModule } from './contratacion-directa/fase3.module';
     Fase1Module,
     CuentasBancariasModule,
     BibliotecaModule,
+    BibliotecaContratacionesModule,
     FormalizacionFase4Module,
     DocumentosEjemploModule,
     ComplianceModule,

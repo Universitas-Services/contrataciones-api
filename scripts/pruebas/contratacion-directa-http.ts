@@ -110,9 +110,14 @@ interface Formalizacion {
     fechaNotificacion: string | null;
     acusePendiente?: boolean;
     puedeDeclararDecaimiento: boolean;
+    contrato: { estado: string; estaDesactualizado: boolean } | null;
     renglones?: number[];
   }[];
-  gates: { faseHabilitada: boolean; puedeDeclararDecaimiento: boolean };
+  gates: {
+    faseHabilitada: boolean;
+    puedeDeclararDecaimiento: boolean;
+    contratosBloqueados: boolean;
+  };
   cicloActivo: { acuseSubsiguienteId: string | null } | null;
   ciclosCerrados: Record<string, { documentoId?: string | null } | null | string | number>[];
 }
@@ -988,11 +993,18 @@ async function main() {
   assert.equal(precargaPrimero.tokens.tipo_soporte_rnc_presentado_cd, 'HABILITADO');
   assert.equal(precargaPrimero.datosDirecta?.rncHabilitado, true);
   assert('supervision_contrato_cd' in precargaPrimero.tokens);
+  // El decaimiento procede también con el contrato ya generado (QA 17-12).
+  await contratoDe(primero, '2026-11-17');
   const formalizacion = await http<Formalizacion>('GET', f4);
   const adjudicado = formalizacion.oferentes.find((o) => o.evaluacionId === primero);
+  assert.equal(adjudicado?.contrato?.estado, 'GENERADO');
   assert.equal(adjudicado?.puedeDeclararDecaimiento, true);
+  assert.equal(formalizacion.gates.puedeDeclararDecaimiento, true);
   assert(adjudicado?.renglones?.length, 'Renglones adjudicados en la Fase 3');
-  await http('POST', `${f4}/decaimientos`, { infractorEvaluacionId: primero });
+  const enCurso = await http<Formalizacion>('POST', `${f4}/decaimientos`, {
+    infractorEvaluacionId: primero,
+  });
+  assert.equal(enCurso.gates.contratosBloqueados, true);
   const ciclo = `${f4}/decaimientos/activo`;
   // Con un decaimiento en curso tampoco.
   await http('POST', `${f4}/cerrar`, undefined, 400);
@@ -1059,6 +1071,11 @@ async function main() {
   );
   const cerrado = await http<Formalizacion>('POST', `${ciclo}/cerrar`);
   assert(cerrado.oferentes.some((o) => o.evaluacionId === segundo && o.estatus === 'ADJUDICADO'));
+  // El contrato del infractor queda como evidencia, desactualizado.
+  const decaido = cerrado.oferentes.find((o) => o.evaluacionId === primero);
+  assert.equal(decaido?.estatus, 'DECAIDO');
+  assert.equal(decaido?.puedeDeclararDecaimiento, false);
+  assert.equal(decaido?.contrato?.estaDesactualizado, true);
   // Los cuatro documentos del ciclo con subsiguiente salen de sus plantillas, llenos.
   const cicloCerrado = cerrado.ciclosCerrados[0];
   const pasos4 = ['certificado', 'resolucion', 'notificacionInfractor', 'notificacionSubsiguiente'];
@@ -1072,14 +1089,20 @@ async function main() {
     { fechaFirma: '2026-12-07', fechaConsultaRnc: '2026-12-07' },
     { fechaConsultaRnc: '2026-11-20' },
   ]);
-  // Con el contrato generado ya no procede el decaimiento.
+  // El subsiguiente con contrato también puede decaer; al deshacerlo, vuelve a CONTRATADO.
   const contratado = await http<Formalizacion>('GET', f4);
   assert.equal(
     contratado.oferentes.find((o) => o.evaluacionId === segundo)?.puedeDeclararDecaimiento,
-    false,
+    true,
   );
-  assert.equal(contratado.gates.puedeDeclararDecaimiento, false);
-  await http('POST', `${f4}/decaimientos`, { infractorEvaluacionId: segundo }, 409);
+  assert.equal(contratado.gates.puedeDeclararDecaimiento, true);
+  const estatusActual = async () =>
+    (await prisma.expedienteContratacion.findUniqueOrThrow({ where: { id } })).estatusProceso;
+  assert.equal(await estatusActual(), 'CONTRATADO');
+  await http('POST', `${f4}/decaimientos`, { infractorEvaluacionId: segundo });
+  assert.equal(await estatusActual(), 'ADJUDICADO');
+  await http('DELETE', ciclo);
+  assert.equal(await estatusActual(), 'CONTRATADO');
   // La Fase 3 refleja el decaimiento y la readjudicación.
   const trasDecaimiento = await http<Adjudicacion>('GET', `${cd}/fase-3`);
   const decaimientoDe = (evaluacion: string) =>

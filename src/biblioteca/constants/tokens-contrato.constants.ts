@@ -447,10 +447,16 @@ export const TOKENS_CONTRATO: TokenContrato[] = [
     fuente: 'tb_fase_preparatoria.poliza_responsabilidad_civil_au_au',
     bloque: true,
   },
-  ...ESPECIFICOS_DIRECTA.map(([id, etiqueta]): TokenContrato => ({
-    id, etiqueta, descripcion: etiqueta, disponibleDesde: 'CONTRATO',
-    fuente: 'Perfeccionamiento del contrato de Contratación Directa', soloDirecta: true,
-  })),
+  ...ESPECIFICOS_DIRECTA.map(
+    ([id, etiqueta]): TokenContrato => ({
+      id,
+      etiqueta,
+      descripcion: etiqueta,
+      disponibleDesde: 'CONTRATO',
+      fuente: 'Perfeccionamiento del contrato de Contratación Directa',
+      soloDirecta: true,
+    }),
+  ),
 ];
 
 /**
