@@ -1,10 +1,11 @@
 import type { ContextoME } from './tipos';
-import { esquema3, ofertas3, type Fase3Data } from './fase3';
+import { esquema3, medios3, ofertas3, type Fase3Data } from './fase3';
 
 export function ejemplo3(ctx: ContextoME): Fase3Data {
   const oferta = ofertas3(ctx)[0];
   const fecha = ctx.fechaInforme || '2026-12-17';
   return esquema3.parse({
+    caracter: 'TOTAL',
     decisiones: [
       {
         proveedorId: oferta.proveedorId,
@@ -13,7 +14,7 @@ export function ejemplo3(ctx: ContextoME): Fase3Data {
         cedula: 'V-10000000',
         partidas: '403.01.01.00',
         tributos: oferta.tributos,
-        plazo: oferta.plazo + ' días',
+        plazo: typeof oferta.plazo === 'number' ? oferta.plazo + ' días' : oferta.plazo,
         analisis: 'Precios contrastados con el presupuesto base.',
         gastos: 5,
         utilidad: 10,
@@ -46,6 +47,7 @@ export function ejemplo3(ctx: ContextoME): Fase3Data {
       codigo: 'RES-001',
       fecha,
       motivacion: 'Procede por conveniencia técnica y económica.',
+      medio: medios3[0],
       oficio: 'NOT-001',
       fechaOficio: fecha,
       generada: true,

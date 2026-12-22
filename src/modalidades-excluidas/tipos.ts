@@ -36,8 +36,9 @@ export interface OfertaME {
   tributos: number;
   total: number;
   apto: boolean;
-  plazo: number;
-  vigencia: number;
+  /** Días, o el texto de la oferta. */
+  plazo: number | string;
+  vigencia: number | string;
   observaciones?: string;
   fechaSnc?: string;
   dictamenLegal?: string;

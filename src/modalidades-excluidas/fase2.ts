@@ -37,9 +37,31 @@ export const dimensiones = {
   habilitacion: [
     'Verificado sin inhabilitación ante el SNC',
     'Certificado de habilitación RNC vigente',
+    'No Aplica - Órgano o Ente Público',
     inhabilitado,
   ],
 } as const;
+/** Textos del documento de ME para lo que el front guarda con su propia redacción. */
+const literales: Record<string, string> = {
+  'Verificada y vigente': 'Verificada - Vigente',
+  'Exento por el art. 49.3 LCP': 'Exento por Art. 49.3 LCP',
+  [enTramite]: 'En trámite / Subsanable',
+  [ausente]: 'No Consignada',
+  'Actualizada y vigente': 'Actualizada y Vigente',
+  'No exigible en este supuesto': 'No Exigible en este Supuesto',
+  'Exento por ley (art. 49.3 LCP)': 'Exento por Ley (Art. 49.3 LCP)',
+  'Verificada como referencia adicional': 'Verificada como Referencia Adicional',
+  'Verificado sin inhabilitación ante el SNC': 'Verificado - No Inhabilitado ante el SNC',
+  'Certificado de habilitación RNC vigente': 'Certificado de Habilitación RNC Vigente',
+  [inhabilitado]: 'Inhabilitado en Portal SNC (Impedimento Legal)',
+  Apta: 'APTO LEGAL',
+  'No apta': 'NO APTO LEGAL',
+  'En subsanación': 'EN SUBSANACIÓN',
+  Conforme: 'CONFORME TÉCNICAMENTE',
+  'No conforme': 'NO CONFORME TÉCNICAMENTE',
+  'En aclaratoria': 'EN ACLARATORIA TÉCNICA',
+};
+export const literal2 = (valor: string) => literales[valor] ?? valor;
 
 const texto = z.string().trim().max(4000).default('');
 const breve = z.string().trim().max(200).default('');
@@ -48,7 +70,11 @@ const hora = z.union([z.iso.time({ precision: -1 }), z.literal('')]).default('')
 const bandera = z.boolean().default(false);
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
 const monto = z.number().min(0).max(1e12).multipleOf(0.01).optional();
-const dias = z.number().int().positive().max(36500).optional();
+// Días, o el texto de la oferta («45 días hábiles»).
+const dias = z
+  .union([z.number().int().positive().max(36500), z.string().trim().max(150)])
+  .optional();
+const diasTexto = (v: number | string | undefined) => (typeof v === 'number' ? v + ' días' : v);
 const cumple = z.enum(['', 'Cumple', 'No cumple']).default('');
 const respuesta = z.object({
   id,
@@ -215,7 +241,7 @@ export function validarRecepcion(
   if (!r.monto || r.tributos === undefined)
     return 'Indique un monto base positivo y los tributos, incluso si son cero.';
   if (totalOferta(r) > 1e12) return 'Revise el monto total de la oferta.';
-  if (!r.plazo || !r.vigencia) return 'Indique el plazo y la vigencia de la oferta en días.';
+  if (!r.plazo || !r.vigencia) return 'Indique el plazo y la vigencia de la oferta.';
   return '';
 }
 
@@ -248,22 +274,12 @@ function validarTramite(t: Tramite, obligatorio: boolean, recepcion: string) {
 
 export function validarLegal(o: Cotizacion, p: ProveedorME, ctx: ContextoME) {
   const l = o.legal;
-  if (p.tipo !== 'PUBLICO') {
-    if (!l.fechaSnc || !l.inscripcion || !l.actualizacion || !l.calificacion || !l.habilitacion)
-      return 'Registre la consulta SNC y las cuatro dimensiones del RNC.';
-    if (ctx.regimen?.inscripcion === 'EXIGIBLE' && l.inscripcion === dimensiones.inscripcion[1])
-      return 'La inscripción se exige en la fase 1. Verifique el régimen RNC.';
-    if (
-      ctx.regimen?.actualizacion === 'EXIGIBLE' &&
-      l.actualizacion === dimensiones.actualizacion[1]
-    )
-      return 'La actualización se exige en la fase 1. Verifique el régimen RNC.';
-    if (
-      ctx.regimen?.habilitacion === 'CERTIFICADO' &&
-      l.habilitacion === dimensiones.habilitacion[0]
-    )
-      return 'Se exige el certificado de habilitación según la fase 1.';
-  }
+  // Lo exigido en la fase 1 es informativo: solo bloquea la inhabilitación en el portal.
+  if (
+    p.tipo !== 'PUBLICO' &&
+    (!l.fechaSnc || !l.inscripcion || !l.actualizacion || !l.calificacion || !l.habilitacion)
+  )
+    return 'Registre la consulta SNC y las cuatro dimensiones del RNC.';
   return (
     validarMatriz(requisitos(ctx.recaudos, p), l.respuestas) ||
     validarTramite(l.tramite, requiereSubsanacion(l, p), o.recepcion.fecha) ||
@@ -375,6 +391,13 @@ export function panel2(datos: Fase2Data, ctx: ContextoME) {
       .sort()
       .at(-1) ?? '';
   const { acta: a, informe: i, fallido: d } = datos;
+  const ultimoLimite = (tramites: Tramite[]) =>
+    tramites
+      .map((t) => (t.solicitado ? t.limite : ''))
+      .sort()
+      .at(-1) ?? '';
+  const limiteLegal = ultimoLimite(recibidas.map((f) => f.oferta.legal.tramite));
+  const limiteTecnico = ultimoLimite(aptas.map((f) => f.oferta.tecnica.tramite));
   const errorActa = !legalLista
     ? 'Complete la recepción y la verificación legal de cada oferta.'
     : !a.codigo || !a.fecha || !a.hora
@@ -385,7 +408,9 @@ export function panel2(datos: Fase2Data, ctx: ContextoME) {
               a.fecha < r.fecha || (a.fecha === r.fecha && a.hora < r.hora),
           )
         ? 'El acta no puede ser anterior a las solicitudes ni a las ofertas recibidas en plazo.'
-        : '';
+        : a.fecha < limiteLegal
+          ? `El acta no puede ser anterior al último plazo de subsanación (${limiteLegal}).`
+          : '';
   const errorInforme =
     !todasListas || !aptas.length
       ? 'Concluya la evaluación técnica de las ofertas aptas.'
@@ -393,13 +418,15 @@ export function panel2(datos: Fase2Data, ctx: ContextoME) {
         ? 'Complete el correlativo y la fecha del informe técnico.'
         : i.fecha < (a.fecha || base)
           ? 'El informe técnico no puede ser anterior al acta.'
-          : conformes.length && !i.recomendaciones
-            ? 'Indique las recomendaciones de supervisión.'
-            : i.especialista === undefined
-              ? 'Indique si suscribe un especialista.'
-              : i.especialista && (!i.nombre || !i.cargo || !i.colegiatura)
-                ? 'Complete nombre, cargo y colegiatura del especialista.'
-                : '';
+          : i.fecha < limiteTecnico
+            ? `El informe técnico no puede ser anterior al último plazo de aclaratoria (${limiteTecnico}).`
+            : conformes.length && !i.recomendaciones
+              ? 'Indique las recomendaciones de supervisión.'
+              : i.especialista === undefined
+                ? 'Indique si suscribe un especialista.'
+                : i.especialista && (!i.nombre || !i.cargo || !i.colegiatura)
+                  ? 'Complete nombre, cargo y colegiatura del especialista.'
+                  : '';
   const errorFallido = !d.confirmado
     ? 'Confirme la declaratoria del procedimiento fallido.'
     : !d.codigo || !d.fecha || !d.causal || !d.motivacion || !d.accion || !d.instrucciones
@@ -433,7 +460,7 @@ function lineasMatriz(lista: RecaudoME[], respuestas: Matriz, tramite: Tramite) 
     lineas.push(
       `Aclaratoria o subsanación solicitada el ${tramite.solicitud}, con plazo hasta el ${tramite.limite}.`,
       tramite.detalle,
-      tramite.resultado,
+      tramite.resultado.toUpperCase(),
       tramite.observacion,
     );
   return lineas.filter(Boolean);
@@ -454,18 +481,18 @@ function seccionLegal(
     lineas.push(
       `Recibida el ${r.fecha} a las ${r.hora} por ${r.canal}. Remitente o representante que entrega la oferta — ${r.persona}.`,
       `Monto base ${moneda} ${numero.format(r.monto!)} · Tributos ${moneda} ${numero.format(r.tributos!)} · Total ${moneda} ${numero.format(totalOferta(r))}.`,
-      `Plazo de ejecución de ${r.plazo} días. Vigencia de la oferta de ${r.vigencia} días.`,
+      `Plazo de ejecución — ${diasTexto(r.plazo)}. Vigencia de la oferta — ${diasTexto(r.vigencia)}.`,
     );
     if (recepcion === 'Recibida') {
       if (p.tipo !== 'PUBLICO')
         lineas.push(
-          `Consulta SNC del ${l.fechaSnc}. Inscripción — ${l.inscripcion}. Actualización — ${l.actualizacion}. Calificación — ${l.calificacion}. Habilitación — ${l.habilitacion}.`,
+          `Consulta SNC del ${l.fechaSnc}. Inscripción — ${literal2(l.inscripcion)}. Actualización — ${literal2(l.actualizacion)}. Calificación — ${literal2(l.calificacion)}. Habilitación — ${literal2(l.habilitacion)}.`,
           l.observacionRnc,
         );
       lineas.push(...lineasMatriz(requisitos(ctx.recaudos, p), l.respuestas, l.tramite));
       if (requiereFinanciera(ctx, p))
         lineas.push(`Capacidad financiera — ${l.financiera}. ${l.analisisFinanciero}`);
-      lineas.push(`Dictamen legal — ${legal}`, l.motivacion);
+      lineas.push(`Dictamen legal — ${literal2(legal)}`, l.motivacion);
     }
   }
   return { titulo: `${p.nombre} · ${p.rif}`, lineas: lineas.filter(Boolean) };
@@ -514,7 +541,7 @@ export function evaluar2(datos: Fase2Data, ctx: ContextoME): ResultadoME {
               : '',
             ctx.condiciones?.exigeEnsayos ? `Ensayos especializados — ${t.ensayos}` : '',
             ...lineasMatriz(requisitos(ctx.criterios, p), t.respuestas, t.tramite),
-            `Dictamen técnico — ${tecnica}`,
+            `Dictamen técnico — ${literal2(tecnica)}`,
             t.motivacion,
           ].filter(Boolean),
         })),

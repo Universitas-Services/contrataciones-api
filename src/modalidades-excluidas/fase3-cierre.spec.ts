@@ -1,5 +1,5 @@
 import type { ContextoME } from './tipos';
-import { esquema3, evaluar3, oficio3, remanentes3, resumen3 } from './fase3';
+import { esquema3, evaluar3, oficio3, remanentes3, resumen3, resumenEconomico3 } from './fase3';
 import { ejemplo3 } from './fase3.fixture';
 import { ejemplo4Generado, ejemplo4Certificado, ejemplo4Decaimiento } from './fase4.fixture';
 import {
@@ -79,6 +79,64 @@ describe('Adjudicación directa de modalidades excluidas', () => {
     d.decisiones[0].renglones[0].cantidad = -1;
     d.informe.fecha = '2026-02-29';
     expect(esquema3.safeParse(d).success).toBe(false);
+  });
+  it('no elige por el usuario el carácter ni la remisión, y conserva las dos preguntas del informe', () => {
+    const vacio = esquema3.parse({});
+    expect(vacio).not.toHaveProperty('caracter');
+    expect(vacio.resolucion).not.toHaveProperty('medio');
+    const ctx = base(),
+      d = ejemplo3(ctx);
+    delete d.caracter;
+    expect(evaluar3(d, ctx).errores.join()).toMatch(/carácter/);
+    d.caracter = 'TOTAL';
+    delete d.resolucion.medio;
+    expect(evaluar3(d, ctx).errores.join()).toMatch(/remisión/);
+    const informe = { renglonesSinAdjudicar: false, firmaAnalista: true };
+    expect(esquema3.parse({ informe }).informe).toMatchObject(informe);
+  });
+  it('mide la desviación con tributos e imprime montos en letras, UCAU y garantías', () => {
+    const ctx = base();
+    Object.assign(ctx, {
+      renglones: [{ ...ctx.renglones[0], cantidad: 1, precio: 10000 }],
+      presupuesto: { subtotal: 9482.76, iva: 1517.24, total: 11000 },
+      garantias: ['Fiel cumplimiento (20 %)', 'Anticipo (30 %)'],
+      topes: { gastos: 4, utilidad: 15, desviacion: 5 },
+    });
+    ctx.ofertas[0].tributos = 1600;
+    ctx.ofertas[0].total = 11600;
+    const d = ejemplo3(ctx);
+    expect(resumenEconomico3(d, ctx)).toMatchObject({ total: 11600, desv: 5.45, ucau: 1160 });
+    const texto = JSON.stringify(evaluar3(d, ctx).documentos);
+    for (const esperado of [
+      'Desviación 5,45 % · ALERTA: EXCEDE DESVIACIÓN REFERENCIAL',
+      'ONCE MIL SEISCIENTOS BOLÍVARES CON 00/100',
+      '1.160,00 UCAU',
+      'Fiel cumplimiento (20 %) · Bs. 2.320,00',
+      'Anticipo (30 %) · Bs. 3.000,00 (TRES MIL BOLÍVARES CON 00/100)',
+      'Gastos administrativos 5 % · EXCEDE REFERENCIA',
+      'Utilidad 10 % · CONFORME A REFERENCIA',
+    ])
+      expect(texto).toContain(esperado);
+  });
+  it('toma de la fase 1 la autorización de la APN que no se escribió en la resolución', () => {
+    const ctx = base(),
+      d = ejemplo3(ctx);
+    ctx.causal = 'ART5_SEGURIDAD_DEFENSA_INTELIGENCIA';
+    Object.assign(d.resolucion, { estadoApn: '', numeroApn: '', fechaApn: '', organo: '' });
+    expect(evaluar3(d, ctx).errores.join()).toMatch(/APN/);
+    ctx.actividades = {
+      proyectoObras: false,
+      numeroProyecto: '',
+      numeroCdp: '',
+      moneda: 'Bs.',
+      autorizacionCentral: 'OTORGADA',
+      numeroAutorizacion: 'APN-MM1',
+      fechaAutorizacion: '2026-12-10',
+      organoAutoriza: 'Vicepresidencia',
+    };
+    const r = evaluar3(d, ctx);
+    expect(r.errores).toEqual([]);
+    expect(JSON.stringify(r.documentos)).toContain('APN-MM1 del 2026-12-10 · Vicepresidencia');
   });
   it('acepta adjudicar toda la contratación a un único proveedor apto', () => {
     const ctx = base(2),

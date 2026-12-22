@@ -380,6 +380,7 @@ async function recorrido() {
     }
     const dos = await leer(2);
     const cotizacion = ejemplo2(dos.ctx);
+    cotizacion.ofertas[0].recepcion.plazo = '45 días hábiles';
     if (caso === 'fallido') {
       const datos = {
         ...cotizacion,
