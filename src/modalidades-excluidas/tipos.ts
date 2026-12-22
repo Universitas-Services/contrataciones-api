@@ -7,6 +7,7 @@ export interface ProveedorME {
   direccion?: string;
   correo?: string;
   representante?: string;
+  cedulaRepresentante?: string;
   fechaEmision?: string;
 }
 export interface RenglonME {
@@ -15,6 +16,8 @@ export interface RenglonME {
   cantidad: number;
   unidad: string;
   precio: number;
+  /** Alícuota de IVA del presupuesto base: 16, 8 o 0. */
+  alicuotaIva?: number;
 }
 export interface RecaudoME {
   id: string;
@@ -72,6 +75,9 @@ export interface ContextoME {
     proyectoObras: boolean;
     numeroProyecto: string;
     numeroCdp: string;
+    fechaCdp?: string;
+    partidaCdp?: string;
+    montoCdp?: number;
     autorizacionCentral: string;
     moneda: string;
   };
@@ -91,6 +97,19 @@ export interface ContextoME {
     calificacion: string;
     habilitacion: string;
     criterio: string;
+  };
+  /** Presupuesto base con las tres cifras del micromódulo 6. */
+  presupuesto?: { subtotal: number; iva: number; total: number };
+  /** Porcentajes de las garantías exigidas; null si no se exige. */
+  garantiasExigidas?: {
+    fielCumplimiento: number | null;
+    retencionFielCumplimiento: boolean;
+    laboral: number | null;
+    retencionLaboral: boolean;
+    mantenimiento: number | null;
+    anticipo: number | null;
+    responsabilidadCivil: number | null;
+    montoResponsabilidadCivil: number | null;
   };
   soportes?: RecaudoME[];
   topes?: { gastos: number; utilidad: number; desviacion: number };

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { firmaUnidad1 } from './fase1';
+import { cantidadME, cantidadTexto, firmaUnidad1, totalesME } from './fase1';
 import type { ContextoME, DocumentoME, ParcialME, ResultadoME } from './tipos';
 
 const texto = z.string().max(12000).default('');
@@ -12,7 +12,7 @@ const archivo = z.object({ id: identificador, nombre: z.string().min(1).max(255)
 
 export const linea3 = z.object({
   id: identificador,
-  cantidad: z.number().int().nonnegative().max(1e9),
+  cantidad: cantidadME,
   precio: monto,
 });
 export const fallo3 = z.object({
@@ -113,8 +113,9 @@ export function resumenEconomico3(datos: Fase3Data, ctx: ContextoME) {
   const base = redondear3(ganadores.reduce((s, d) => s + base3(d), 0));
   const tributos = redondear3(ganadores.reduce((s, d) => s + d.tributos, 0));
   const total = redondear3(base + tributos);
-  const pb = redondear3(ctx.renglones.reduce((s, r) => s + redondear3(r.cantidad * r.precio), 0));
-  const desv = pb ? redondear3(((base - pb) * 100) / pb) : 0;
+  // Total con tributos contra el presupuesto base con IVA.
+  const pb = (ctx.presupuesto ?? totalesME(ctx.renglones)).total;
+  const desv = pb ? redondear3(((total - pb) * 100) / pb) : 0;
   const moneda = ctx.actividades?.moneda;
   const factor = moneda === 'USD' ? ctx.tasaReferencialBcv : moneda === 'EUR' ? 0 : 1;
   const ucau = factor && ctx.valorUcau > 0 ? redondear3((total * factor) / ctx.valorUcau) : null;
@@ -126,9 +127,14 @@ export function remanentes3(datos: Fase3Data, ctx: ContextoME) {
   for (const d of adjudicados3(datos))
     for (const r of d.renglones) usadas.set(r.id, (usadas.get(r.id) ?? 0) + r.cantidad);
   return ctx.renglones
-    .map((r) => ({ ...r, cantidad: r.cantidad - (usadas.get(r.id) ?? 0) }))
+    .map((r) => ({ ...r, cantidad: redondear3(r.cantidad - (usadas.get(r.id) ?? 0)) }))
     .filter((r) => r.cantidad !== 0);
 }
+
+/** La cédula del dictamen o, si no se escribió, la del proveedor en la Fase 1. */
+export const cedula3 = (d: Decision3, ctx: ContextoME) =>
+  d.cedula.trim() ||
+  (ctx.proveedores.find((p) => p.id === d.proveedorId)?.cedulaRepresentante ?? '').trim();
 
 export function revisarDecision3(d: Decision3, datos: Fase3Data, ctx: ContextoME) {
   const oferta = ctx.ofertas.find((o) => o.proveedorId === d.proveedorId && o.apto);
@@ -138,7 +144,7 @@ export function revisarDecision3(d: Decision3, datos: Fase3Data, ctx: ContextoME
   if (d.decision === 'NO_ADJUDICADO')
     return d.causa.trim() ? undefined : 'Motive la no adjudicación.';
 
-  if (!d.cedula.trim() || !d.partidas.trim() || !d.plazo.trim() || !d.analisis.trim())
+  if (!cedula3(d, ctx) || !d.partidas.trim() || !d.plazo.trim() || !d.analisis.trim())
     return 'Complete la cédula, las partidas, el plazo y el análisis de costos.';
   if (
     !d.renglones.length ||
@@ -148,11 +154,11 @@ export function revisarDecision3(d: Decision3, datos: Fase3Data, ctx: ContextoME
         r.cantidad <= 0 ||
         r.precio <= 0 ||
         !Number.isSafeInteger(Math.round(r.cantidad * r.precio * 100)) ||
-        !Number.isInteger(r.cantidad),
+        r.cantidad !== redondear3(r.cantidad),
     ) ||
     new Set(d.renglones.map((r) => r.id)).size !== d.renglones.length
   )
-    return 'Indique renglones vigentes y sin duplicar con cantidades enteras y precios positivos.';
+    return 'Indique renglones vigentes y sin duplicar, con cantidades y precios positivos.';
   if (base3(d) <= 0 || total3(d) > 1e12 || d.tributos !== redondear3(d.tributos))
     return 'Verifique la base adjudicada y los tributos (máximo dos decimales).';
   if (datos.caracter === 'PARCIAL') {
@@ -289,14 +295,14 @@ export function evaluar3(datos: Fase3Data, ctx: ContextoME): ResultadoME {
     'Representación · ' +
       (proveedor(d).representante || proveedor(d).nombre) +
       ' · C.I. ' +
-      d.cedula,
+      cedula3(d, ctx),
     datos.caracter === 'TOTAL' ? 'Totalidad del objeto' : d.alcance,
     ...d.renglones.map((x) => {
       const item = ctx.renglones.find((t) => t.id === x.id)!;
       return (
         item.descripcion +
         ' · ' +
-        x.cantidad +
+        cantidadTexto(x.cantidad) +
         ' ' +
         item.unidad +
         ' × ' +
@@ -367,7 +373,9 @@ export function evaluar3(datos: Fase3Data, ctx: ContextoME): ResultadoME {
             {
               titulo: 'Sin adjudicar',
               lineas: [
-                ...pendientes.map((x) => x.descripcion + ' · ' + x.cantidad + ' ' + x.unidad),
+                ...pendientes.map(
+                  (x) => x.descripcion + ' · ' + cantidadTexto(x.cantidad) + ' ' + x.unidad,
+                ),
                 i.motivoSin,
               ],
             },
@@ -461,7 +469,7 @@ export function resumen3(datos: Fase3Data, ctx: ContextoME): ParcialME {
         renglones: d.renglones,
         total: total3(d),
         tributos: d.tributos,
-        cedula: d.cedula,
+        cedula: cedula3(d, ctx),
         partidas: d.partidas,
         plazo: d.plazo,
         garantiaMantenimiento: garantia3(ctx, d.proveedorId).some((g) => /mantenimiento/i.test(g))

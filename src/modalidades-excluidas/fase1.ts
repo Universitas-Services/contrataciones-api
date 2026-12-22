@@ -17,6 +17,12 @@ const opcion = <T extends readonly string[]>(...valores: T) =>
 const pregunta = z.boolean().nullable().default(null);
 const importe = z.number().nonnegative().max(1e14).default(0);
 const dias = z.number().int().min(0).max(36500).default(0);
+/** Cantidades con hasta dos decimales (2,5 m², 0,75 h). */
+export const cantidadME = z
+  .number()
+  .nonnegative()
+  .max(1e9)
+  .refine((n) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-4, 'Hasta dos decimales');
 const pct = z.number().min(0).max(100).default(0);
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
 const perfil = z.enum(['PRIVADO', 'NATURAL', 'PUBLICO']);
@@ -40,6 +46,7 @@ export const esquemaProveedor = z.object({
   codigo: texto(100),
   fechaEmision: fecha,
   representante: texto(255),
+  cedulaRepresentante: texto(30),
   correo: texto(150),
   canal: opcion('FISICO', 'CORREO', 'MIXTO'),
   fechaRecepcion: z
@@ -61,8 +68,10 @@ const renglon = z.object({
   descripcion: texto(1000),
   unidad: texto(100),
   partida: texto(150),
-  cantidad: z.number().int().nonnegative().max(1e9),
+  cantidad: cantidadME,
   precio: importe,
+  // Mariana pide 16 % mientras no se elija otra; el front aún no envía la alícuota.
+  alicuotaIva: z.union([z.literal(16), z.literal(8), z.literal(0)]).default(16),
 });
 export const titulos1 = {
   1: 'Actividades previas y justificación',
@@ -263,9 +272,23 @@ export function omitido1(m: Modulo1, d: Fase1Data, ctx: ContextoME) {
     (m === 7 && (exentoPublico(d) || numeral1(ctx) === 9))
   );
 }
-export function presupuesto1(d: Fase1Data) {
-  return d.renglones.reduce((s, r) => s + Math.round(r.precio * 100) * r.cantidad, 0) / 100;
+/** Céntimos de cantidad × precio, ambos con dos decimales. */
+export const centimosME = (cantidad: number, precio: number) =>
+  Math.round((Math.round(cantidad * 100) * Math.round(precio * 100)) / 100);
+/** Subtotal, IVA y total; el IVA se suma por renglón y se redondea una sola vez. */
+export function totalesME(renglones: { cantidad: number; precio: number; alicuotaIva?: number }[]) {
+  let subtotal = 0,
+    iva = 0;
+  for (const r of renglones) {
+    const base = centimosME(r.cantidad, r.precio);
+    subtotal += base;
+    iva += base * (r.alicuotaIva ?? 16);
+  }
+  iva = Math.round(iva / 100);
+  return { subtotal: subtotal / 100, iva: iva / 100, total: (subtotal + iva) / 100 };
 }
+/** Presupuesto base con IVA: es el que se compara con el umbral del CRS y con las ofertas. */
+export const presupuesto1 = (d: Fase1Data) => totalesME(d.renglones).total;
 export function sugerirCrs1(d: Fase1Data, ctx: ContextoME) {
   if ([8, 9, 10].includes(numeral1(ctx)) || exentoPublico(d)) return false;
   const tasa = d.moneda === 'USD' ? ctx.tasaReferencialBcv : d.moneda === 'Bs.' ? 1 : undefined;
@@ -614,7 +637,7 @@ export function pasos1(m: Modulo1, d: Fase1Data, ctx: ContextoME): Paso1[] {
           sn('aplicaUtilidad', '¿Aplica un tope de utilidad?'),
           d.aplicaUtilidad && n('utilidad', 'Tope de utilidad (máximo 30 %)', 0.01, 30),
           sn('aplicaDesviacion', '¿Controlar desviación frente al presupuesto base?'),
-          d.aplicaDesviacion && n('desviacion', 'Desviación de referencia (máximo 10 %)', 0.01, 10),
+          d.aplicaDesviacion && n('desviacion', 'Desviación de referencia', 0.01, 100),
         ),
       ];
     default:
@@ -629,6 +652,7 @@ export function camposProveedor(p: Proveedor1, invitacion = false) {
       c('codigo', 'N.º de solicitud'),
       f('fechaEmision', 'Fecha de emisión'),
       c('representante', p.tipo === 'NATURAL' ? 'Persona de contacto' : 'Representante legal'),
+      c('cedulaRepresentante', 'Cédula del representante legal', 'text', true),
       c('correo', 'Correo de contacto', 'email'),
       l(
         'canal',
@@ -729,12 +753,12 @@ export function errorRenglon1(r: Fase1Data['renglones'][number]) {
     return 'Complete descripción, partida y unidad de medida.';
   if (
     r.cantidad <= 0 ||
-    !Number.isInteger(r.cantidad) ||
+    Math.round(r.cantidad * 100) / 100 !== r.cantidad ||
     r.precio <= 0 ||
     Math.round(r.precio * 100) / 100 !== r.precio ||
-    !Number.isSafeInteger(Math.round(r.precio * 100) * r.cantidad)
+    !Number.isSafeInteger(Math.round(r.precio * 100) * Math.round(r.cantidad * 100))
   )
-    return 'Indique una cantidad entera positiva y un precio positivo con hasta dos decimales.';
+    return 'Indique una cantidad y un precio positivos con hasta dos decimales.';
   return '';
 }
 function errorMatriz(d: Fase1Data, clave: Matriz1) {
@@ -855,30 +879,43 @@ export function resumen1(d: Fase1Data, ctx: ContextoME): ParcialME {
       esencial: r.esencial === true,
       aplica: r.aplica.length ? r.aplica : undefined,
     }));
-  const proveedores: ProveedorME[] = d.proveedores
-    .filter(aceptable)
-    .map(({ id, nombre, rif, tipo, direccion, correo, representante, fechaEmision }) => ({
-      id,
-      nombre,
-      rif,
-      tipo,
-      direccion,
-      correo,
-      representante,
-      fechaEmision,
-    }));
+  const proveedores: ProveedorME[] = d.proveedores.filter(aceptable).map((p) => ({
+    id: p.id,
+    nombre: p.nombre,
+    rif: p.rif,
+    tipo: p.tipo,
+    direccion: p.direccion,
+    correo: p.correo,
+    representante: p.representante,
+    cedulaRepresentante: p.cedulaRepresentante,
+    fechaEmision: p.fechaEmision,
+  }));
   const apn = numeral1(ctx) >= 12;
   const garantias = garantias1(d, ctx);
   return {
     proveedores,
     renglones: d.renglones,
+    presupuesto: totalesME(d.renglones),
     instrumento: d.instrumento || 'CONTRATO',
     garantias,
+    garantiasExigidas: garantias.length
+      ? {
+          fielCumplimiento: d.fiel ? d.pctFiel : null,
+          retencionFielCumplimiento: !!d.fiel && !!d.retencionFiel,
+          laboral: d.laboral ? d.pctLaboral : null,
+          retencionLaboral: !!d.laboral && !!d.retencionLaboral,
+          mantenimiento: d.mantenimiento ? d.pctMantenimiento : null,
+          anticipo: d.anticipo ? d.pctAnticipo : null,
+          responsabilidadCivil: d.civil ? d.pctCivil : null,
+          montoResponsabilidadCivil: d.civil ? d.montoCivil : null,
+        }
+      : undefined,
     clausulas: d.instrumento === 'CONTRATO' ? d.clausulas : [],
     actividades: {
       proyectoObras: !!d.proyectoObras,
       numeroProyecto: d.proyectoObras ? d.numeroProyecto : '',
       numeroCdp: d.cdp ? d.numeroCdp : '',
+      ...(d.cdp && { fechaCdp: d.fechaCdp, partidaCdp: d.partida, montoCdp: d.montoCdp }),
       autorizacionCentral: apn ? d.autorizacionCentral : '',
       moneda: d.moneda,
       ...(apn && d.autorizacionCentral === 'OTORGADA'
@@ -941,6 +978,7 @@ export function textoCampo1<T>(campo: Campo1<T>, datos: T) {
       : (campo.opciones?.[String(valor)] ?? String(valor));
   return campo.titulo + ' — ' + texto;
 }
+export const cantidadTexto = (n: number) => n.toLocaleString('es-VE', { maximumFractionDigits: 2 });
 const moneda1 = (d: Fase1Data, n: number) =>
   d.moneda +
   ' ' +
@@ -981,13 +1019,16 @@ export function evaluar1(d: Fase1Data, ctx: ContextoME): ResultadoME {
     'Especificaciones técnicas y términos de referencia',
     'Anexo I · ' + d.anexo?.nombre,
   );
+  const totales = totalesME(d.renglones);
   const presupuesto = seccion(
     'Presupuesto base',
     ...d.renglones.map(
       (r, i) =>
-        `${i + 1}. ${r.partida} · ${r.descripcion} · ${r.cantidad} ${r.unidad} × ${moneda1(d, r.precio)} = ${moneda1(d, r.precio * r.cantidad)}`,
+        `${i + 1}. ${r.partida} · ${r.descripcion} · ${cantidadTexto(r.cantidad)} ${r.unidad} × ${moneda1(d, r.precio)} = ${moneda1(d, centimosME(r.cantidad, r.precio) / 100)} · IVA ${r.alicuotaIva ? r.alicuotaIva + ' %' : 'exento'}`,
     ),
-    'Total · ' + moneda1(d, presupuesto1(d)),
+    'Subtotal · ' + moneda1(d, totales.subtotal),
+    'IVA · ' + moneda1(d, totales.iva),
+    'Total · ' + moneda1(d, totales.total),
   );
   const seleccion = d.proveedores.map((p) =>
     seccion(p.nombre, ...camposProveedor(p).map((c) => textoCampo1(c, p))),
@@ -1068,6 +1109,7 @@ export function evaluar1(d: Fase1Data, ctx: ContextoME): ResultadoME {
         seccion('Normativa aplicable', ...d.normas),
         ...secciones(4),
         anexo,
+        presupuesto,
         ...(omitido1(7, d, ctx)
           ? [seccion('Régimen RNC y SNC', 'No aplica a entes públicos.')]
           : secciones(7)),
@@ -1107,7 +1149,7 @@ export function evaluar1(d: Fase1Data, ctx: ContextoME): ResultadoME {
             p.nombre,
             p.rif,
             p.direccion,
-            p.representante,
+            p.representante + (p.cedulaRepresentante ? ' · C.I. ' + p.cedulaRepresentante : ''),
             p.correo,
           ),
           base,

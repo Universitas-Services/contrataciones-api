@@ -94,8 +94,7 @@ describe('Preparación de modalidades excluidas', () => {
   });
   it('calcula el presupuesto en centavos y exige marcarlo antes de generar las condiciones', () => {
     const d = ejemplo1(ctx);
-    d.renglones[0].precio = 0.1;
-    d.renglones[0].cantidad = 3;
+    Object.assign(d.renglones[0], { precio: 0.1, cantidad: 3, alicuotaIva: 0 });
     expect(presupuesto1(d)).toBe(0.3);
     d.completados = d.completados.filter((m) => m !== 6);
     expect(evaluar1(d, ctx).documentos.some((x) => x.clave === 'condiciones')).toBe(false);
@@ -104,6 +103,56 @@ describe('Preparación de modalidades excluidas', () => {
     expect(sugerirCrs1(d, ctx)).toBe(false);
     d.renglones[0].precio += 0.01;
     expect(sugerirCrs1(d, ctx)).toBe(true);
+  });
+  it('admite cantidades decimales e IVA por renglón, con 16 % por defecto', () => {
+    const d = ejemplo1(ctx);
+    const [r] = d.renglones;
+    Object.assign(r, { cantidad: 2.5, precio: 100 });
+    expect(r.alicuotaIva).toBe(16);
+    expect(resumen1(d, ctx).presupuesto).toEqual({ subtotal: 250, iva: 40, total: 290 });
+    expect(presupuesto1(d)).toBe(290);
+    const { documentos } = evaluar1(d, ctx);
+    for (const clave of ['actividades', 'condiciones']) {
+      const texto = JSON.stringify(documentos.find((x) => x.clave === clave));
+      for (const cifra of ['2,5 Servicio', 'Subtotal · Bs. 250,00', 'IVA · Bs. 40,00', '290,00'])
+        expect(texto).toContain(cifra);
+    }
+    d.renglones.push(
+      { ...r, id: 'r2', cantidad: 1, alicuotaIva: 8 },
+      { ...r, id: 'r3', alicuotaIva: 0 },
+    );
+    expect(resumen1(d, ctx).presupuesto).toEqual({ subtotal: 600, iva: 48, total: 648 });
+    expect(esquema1.safeParse({ renglones: [{ ...r, cantidad: 1.005 }] }).success).toBe(false);
+    expect(esquema1.safeParse({ renglones: [{ ...r, alicuotaIva: 12 }] }).success).toBe(false);
+  });
+  it('pasa a la Fase 3 el CDP, las garantías exigidas y la cédula del representante', () => {
+    const d = ejemplo1(ctx);
+    Object.assign(d, {
+      cdp: true,
+      numeroCdp: 'CDP-1',
+      fechaCdp: '2026-12-17',
+      partida: '403.01.01.00',
+      montoCdp: 116,
+      exigeGarantias: true,
+      fiel: true,
+      pctFiel: 20,
+      anticipo: true,
+      pctAnticipo: 30,
+    });
+    d.proveedores[0].cedulaRepresentante = 'V-12345678';
+    const r = resumen1(d, ctx);
+    expect(r.actividades).toMatchObject({
+      numeroCdp: 'CDP-1',
+      fechaCdp: '2026-12-17',
+      partidaCdp: '403.01.01.00',
+      montoCdp: 116,
+    });
+    expect(r.garantiasExigidas).toMatchObject({
+      fielCumplimiento: 20,
+      anticipo: 30,
+      laboral: null,
+    });
+    expect(r.proveedores?.[0].cedulaRepresentante).toBe('V-12345678');
   });
   it('descarta el modelo de contrato en ambas órdenes y no exige RNC a una entidad pública', () => {
     const d = ejemplo1(ctx);
@@ -162,12 +211,14 @@ describe('Preparación de modalidades excluidas', () => {
       aplicaUtilidad: true,
       utilidad: 30,
       aplicaDesviacion: true,
-      desviacion: 10,
+      desviacion: 100,
     };
+    expect(errorModulo1(10, { ...topes, desviacion: 25 }, ctx)).toBe('');
+    expect(errorModulo1(10, { ...topes, desviacion: 0 }, ctx)).not.toBe('');
     expect(errorModulo1(10, topes, ctx)).toBe('');
     for (const k of ['gastos', 'utilidad', 'desviacion'] as const)
       expect(errorModulo1(10, { ...topes, [k]: topes[k] + 0.01 }, ctx)).not.toBe('');
-    expect(resumen1(topes, ctx).topes).toEqual({ gastos: 12.5, utilidad: 30, desviacion: 10 });
+    expect(resumen1(topes, ctx).topes).toEqual({ gastos: 12.5, utilidad: 30, desviacion: 100 });
   });
   it('no emite invitaciones sin sus datos y evita el reuso de un mismo correlativo', () => {
     const d = ejemplo1(ctx);

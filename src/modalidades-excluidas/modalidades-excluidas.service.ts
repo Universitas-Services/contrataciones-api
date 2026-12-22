@@ -338,8 +338,7 @@ export class ModalidadesExcluidasService {
           ctx,
           previa?.datos ?? {},
         );
-        const total =
-          resumen.renglones?.reduce((t, r) => t + Math.round(r.precio * 100) * r.cantidad, 0) ?? 0;
+        const total = Math.round((resumen.presupuesto?.total ?? 0) * 100);
         if (!Number.isSafeInteger(total) || total > 999999999999999)
           throw new BadRequestException(
             'El presupuesto supera el máximo admitido para el expediente.',

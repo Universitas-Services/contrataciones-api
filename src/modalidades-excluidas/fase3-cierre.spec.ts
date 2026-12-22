@@ -111,10 +111,24 @@ describe('Adjudicación directa de modalidades excluidas', () => {
     expect(oficio3(d, 'p0')).toBe('NOT-001-01');
     expect(oficio3(d, 'p1')).toBe('NOT-001-02');
     expect(evaluar3(d, ctx).documentos).toHaveLength(4);
-    d.decisiones[1].renglones[0].cantidad = 1.1;
-    expect(evaluar3(d, ctx).errores.join()).toMatch(/enteras/);
+    d.decisiones[1].renglones[0].cantidad = 1.005;
+    expect(esquema3.safeParse(d).success).toBe(false);
+    expect(evaluar3(d, ctx).errores.join()).toMatch(/cantidades/);
     d.decisiones[1].renglones[0].cantidad = 2;
     expect(evaluar3(d, ctx).errores.join()).toMatch(/encima/);
+  });
+  it('reparte cantidades decimales y toma la cédula del proveedor si falta en el dictamen', () => {
+    const { ctx, d } = parcial(2);
+    ctx.renglones[0].cantidad = 2.5;
+    d.decisiones[0].renglones[0].cantidad = 1.25;
+    d.decisiones[1].renglones[0].cantidad = 1.25;
+    d.informe.monto = 1000;
+    d.decisiones[0].cedula = '';
+    expect(remanentes3(d, ctx)).toEqual([]);
+    expect(evaluar3(d, ctx).errores.join()).toMatch(/cédula/);
+    ctx.proveedores[0].cedulaRepresentante = 'V-12345678';
+    expect(evaluar3(d, ctx).errores).toEqual([]);
+    expect(resumen3(d, ctx).adjudicaciones?.[0].cedula).toBe('V-12345678');
   });
   it('exige cobertura presupuestaria y respeta el orden del informe, APN y resolución', () => {
     const ctx = base(),
