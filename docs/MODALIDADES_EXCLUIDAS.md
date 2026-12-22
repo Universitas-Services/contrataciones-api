@@ -6,28 +6,30 @@
 
 En **Gestión de expedientes → Nuevo expediente**, registre los datos de cálculo, valide los montos y seleccione Modalidades Excluidas. El flujo utiliza las pestañas del detalle de expediente, la biblioteca, los calendarios y los componentes visuales del Gestor.
 
-| Fase | Funcionalidad y criterio de prueba |
-| --- | --- |
-| 0 · Ficha técnica | Seleccionar una de las 14 causales del artículo 5, registrar objeto, nomenclatura, máxima autoridad y unidad usuaria. Se omite la comisión. Guardar fechas independientes, reabrir y comprobar que se conservan la causal y el cronograma. |
-| 1 · Planificación y condiciones | Actividades previas, justificación, especificaciones y anexo, punto de cuenta y acta, condiciones económicas, garantías, modelo contractual, cierre del presupuesto, RNC/SNC, matriz legal, capacidad técnica y financiera, costos y razonabilidad. Registrar proveedores por perfil y preparar solicitudes de cotización. |
-| 2 · Proveedor y verificación de cotización | Registrar recepción, ofertas extemporáneas o ausentes, precios y tributos. Revisar recaudos por perfil, subsanaciones y conformidad técnica. Emitir constancia e informe o tramitar el procedimiento fallido. |
-| 3 · Acto motivado y adjudicación directa | Comparar ofertas aptas, adjudicar por cantidades, justificar saldos, comprobar disponibilidad, tramitar autorización cuando aplica, informe, resolución, oficios individuales y acuses. |
-| 4 · Formalización contractual u orden | Generar contrato o convenio, orden de compra o de servicio, registrar firma y adjuntar el instrumento. Tramitar incumplimiento, resolución y notificación de decaimiento por lote. El expediente admite un cierre mixto, con lotes firmados y decaídos. |
+| Fase                                       | Funcionalidad y criterio de prueba                                                                                                                                                                                                                                                                                         |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0 · Ficha técnica                          | Seleccionar una de las 14 causales del artículo 5, registrar objeto, nomenclatura, máxima autoridad y unidad usuaria. Se omite la comisión. Guardar fechas independientes, reabrir y comprobar que se conservan la causal y el cronograma.                                                                                 |
+| 1 · Planificación y condiciones            | Actividades previas, justificación, especificaciones y anexo, punto de cuenta y acta, condiciones económicas, garantías, modelo contractual, cierre del presupuesto, RNC/SNC, matriz legal, capacidad técnica y financiera, costos y razonabilidad. Registrar proveedores por perfil y preparar solicitudes de cotización. |
+| 2 · Proveedor y verificación de cotización | Registrar recepción, ofertas extemporáneas o ausentes, precios y tributos. Revisar recaudos por perfil, subsanaciones y conformidad técnica. Emitir constancia e informe o tramitar el procedimiento fallido.                                                                                                              |
+| 3 · Acto motivado y adjudicación directa   | Comparar ofertas aptas, adjudicar por cantidades, justificar saldos, comprobar disponibilidad, tramitar autorización cuando aplica, informe, resolución, oficios individuales y acuses.                                                                                                                                    |
+| 4 · Formalización contractual u orden      | Generar contrato o convenio, orden de compra o de servicio. Tramitar incumplimiento, resolución y notificación de decaimiento por lote, también con el instrumento generado. El último decaimiento cierra el expediente; si queda algún lote formalizado, se cierra como «Expediente en ejecución».                        |
 
 ### Decisiones de funcionamiento
 
 - La reunión del 16 de diciembre indicó bloquear el artículo 4, colocar RNC antes de la matriz legal, exigir cierre explícito del presupuesto y dejar sin respuesta inicial las decisiones de capacidad financiera y costos.
-- Los borradores admiten información incompleta. Una negativa definitiva de la autoridad bloquea el avance y conserva la consulta. La devolución permite correcciones. El procedimiento fallido se puede revisar antes de confirmar el cierre y se registra con el estado general `DESIERTO`.
+- Los borradores admiten información incompleta. La devolución permite correcciones. El expediente se cierra de cuatro formas, todas con el estado general `CERRADO` y el motivo en `flujoMe.motivoCierre`: `NO_AUTORIZADO`, `CERRADO_FALLIDO_FASE2`, `CERRADO_DECAIMIENTO_FASE4` y `EXPEDIENTE_EN_EJECUCION`. Confirmar el procedimiento fallido es definitivo.
 - La ficha mantiene los cinco hitos del Gestor, incluida la consignación de garantías cuando aplica. La sugerencia utiliza dos días hábiles para verificar, uno más para adjudicar y hasta cinco y ocho desde la adjudicación para garantías y firma. La verificación también admite un día hábil. Editar una fecha conserva las demás. El calendario compartido respeta fines de semana, feriados nacionales y días activos del ente.
-- Cuando una modificación afecta a fases posteriores se conserva su contenido y se exige revalidarlo. Guardar una fase sin cambios conserva el avance. La primera firma o decaimiento sella las fases anteriores. El resto de los lotes puede continuar sin readjudicar el lote decaído.
+- Las fases no se sellan: todo es editable hasta cerrar el expediente. Editar la ficha, el cronograma o una fase anterior conserva el avance y solo marca en `documentosDesactualizados` lo que hay que regenerar. Una fase cerrada que queda incompleta sigue cerrada, aparece en `fasesIncompletas` y frena la emisión y el cierre hasta corregirla.
 - La biblioteca permite elegir el alcance de las cláusulas entre Modalidades Excluidas, Contratación Directa, Concurso Abierto o todas. Los cambios en los otros flujos del Gestor se limitan a componentes compartidos y a ese selector.
+- El catálogo incluye las 22 cláusulas de Modalidades Excluidas. Las marcas que el expediente conoce se completan al emitir y el formato de `html` llega al Word. A la biblioteca del ente se guarda la cláusula con sus marcas.
+- El presupuesto base admite cantidades con dos decimales e IVA de 16, 8 o 0 % por renglón (16 % por defecto). El total con IVA es el que se compara con el monto estimado y con el umbral del CRS.
 
 ## Qué revisar antes de producción
 
 El Word recibido contiene el mapa de las cinco pestañas. Para los campos y reglas se usaron los 13 HTML, la minuta y transcripción de Gemini, fotogramas del video en los cambios de pantalla y los contratos de datos existentes de `staging`. El documento [Diccionario de campos](MODALIDADES_EXCLUIDAS_CAMPOS.md) recoge lo implementado. Las fases 1 a 4 comparten 344 rutas de datos, incluidas listas y objetos.
 
-1. Validar con el equipo funcional y jurídico las condiciones por causal, el tratamiento de garantías y autorizaciones, los plazos y los máximos configurados para gastos administrativos (12,50 %), utilidad (30 %) y desviación (10 %). Son parámetros interpretados del material recibido.
-2. Revisar el contenido y la diagramación de las salidas PDF y DOCX con los modelos institucionales. Se utilizó el generador de la aplicación. El sistema genera oficios y registra acuses y soportes firmados. El envío real de correo, la firma electrónica y las consultas externas al RNC quedan fuera de esta implementación.
+1. Validar con el equipo funcional y jurídico las condiciones por causal, el tratamiento de garantías y autorizaciones, los plazos y los máximos configurados para gastos administrativos (12,50 %), utilidad (30 %) y desviación (100 %). Son parámetros interpretados del material recibido.
+2. Revisar el contenido y la diagramación de las salidas PDF y DOCX con los modelos institucionales. Se utilizó el generador de la aplicación. El sistema genera oficios y registra acuses. El envío real de correo, la firma electrónica y las consultas externas al RNC quedan fuera de esta implementación.
 3. Validar la tasa de cambio con el servicio de destino y probar los perfiles reales en un entorno de integración. En las pruebas locales se usó el simulador económico del proyecto.
 4. Para expedientes anteriores sin causal, completar **Editar ficha** antes de guardar la fase 1. No se asigna automáticamente una causal a un registro histórico.
 
@@ -40,13 +42,13 @@ El Word recibido contiene el mapa de las cinco pestañas. Para los campos y regl
 
 Crear la ficha con `POST /expedientes/borrador/modalidad-excluida` y `causalProcedenciaMe`. El cronograma sugerido se obtiene con `POST /expedientes/generar-cronograma/modalidad-excluida`. El detalle devuelve `flujoMe`. Para las fases 1 a 4 se utiliza la base `/modalidades-excluidas/expedientes/:id/fases/:fase`.
 
-| Método y sufijo | Comportamiento |
-| --- | --- |
-| `GET` | Devuelve datos, contexto, revisión, bloqueo, permisos y biblioteca aplicable. |
-| `PUT` | Recibe `{revision, cerrar, datos}`. Usar `cerrar=false` para borrador. Una versión anterior devuelve 409 y exige recarga. |
-| `POST /archivos` | Multipart con campo `archivo`. PDF o DOCX de hasta 25 MiB. El identificador y el nombre se incorporan al borrador. |
-| `GET /archivos/:archivoId` | Entrega el soporte del expediente y la fase autorizada. |
-| `GET /documentos/:clave/:formato` | Genera `pdf` o `docx`. Al cerrar usa el contenido de la emisión guardada. |
+| Método y sufijo                   | Comportamiento                                                                                                            |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `GET`                             | Devuelve datos, contexto, revisión, bloqueo, permisos y biblioteca aplicable.                                             |
+| `PUT`                             | Recibe `{revision, cerrar, datos}`. Usar `cerrar=false` para borrador. Una versión anterior devuelve 409 y exige recarga. |
+| `POST /archivos`                  | Multipart con campo `archivo`. PDF o DOCX de hasta 25 MiB. El identificador y el nombre se incorporan al borrador.        |
+| `GET /archivos/:archivoId`        | Entrega el soporte del expediente y la fase autorizada.                                                                   |
+| `GET /documentos/:clave/:formato` | Genera `pdf` o `docx`. Al cerrar usa el contenido de la emisión guardada.                                                 |
 
 El acceso se restringe por ente y rol. Administrador del ente, ejecutor y Universitas pueden escribir según el estado. Supervisor y visualizador tienen acceso de consulta según su asignación. El límite de JSON es 2 MiB y el proxy admite hasta 26 MiB para multipart.
 
