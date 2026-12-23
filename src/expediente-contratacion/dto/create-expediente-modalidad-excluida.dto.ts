@@ -11,6 +11,7 @@ import {
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { TipoContratacion } from '@prisma/client';
+import { TopeObjeto } from './tope-objeto';
 
 export class CreateExpedienteModalidadExcluidaDto {
   @ApiProperty({ enum: CAUSALES_ME })
@@ -19,6 +20,7 @@ export class CreateExpedienteModalidadExcluidaDto {
 
   @ApiProperty({ description: 'Objeto de la contratación' })
   @IsString()
+  @TopeObjeto()
   descripcionObjeto: string;
 
   @ApiProperty({ description: 'Nomenclatura del proceso' })
