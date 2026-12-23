@@ -3,12 +3,14 @@ import { ValidationPipe } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { join } from 'path';
 import { AppModule } from './app.module';
+import { limpiarCuerpo, RUTAS_TEXTO_LIBRE } from './common/utils/texto-libre.util';
 import { PrismaService } from './database/prisma.service';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   app.useBodyParser('json', { limit: '2mb' });
+  app.use(RUTAS_TEXTO_LIBRE, limpiarCuerpo);
 
   // Configurar servicio de archivos estáticos
   const uploadsPath = join(process.cwd(), 'uploads');
