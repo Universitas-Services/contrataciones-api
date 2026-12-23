@@ -1,4 +1,5 @@
 import { IsString, IsNotEmpty, IsOptional, IsNumber, Min } from 'class-validator';
+import { TopeObjeto } from './tope-objeto';
 
 export class CreateExpedienteContratacionDto {
   @IsString()
@@ -15,6 +16,7 @@ export class CreateExpedienteContratacionDto {
 
   @IsString()
   @IsNotEmpty()
+  @TopeObjeto()
   descripcionObjeto: string;
 
   @IsString()

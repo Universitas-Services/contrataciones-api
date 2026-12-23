@@ -1,11 +1,13 @@
 import { IsEnum, IsNumber, IsPositive, IsString, IsOptional, IsDateString } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { TipoContratacion, ModalidadSeleccion } from '@prisma/client';
+import { TopeObjeto } from './tope-objeto';
 
 export class CreateExpedienteDraftDto {
   // Datos del Expediente
   @ApiProperty({ description: 'Objeto de la contratación' })
   @IsString()
+  @TopeObjeto()
   descripcionObjeto: string;
 
   @ApiProperty({ description: 'Nomenclatura del proceso' })

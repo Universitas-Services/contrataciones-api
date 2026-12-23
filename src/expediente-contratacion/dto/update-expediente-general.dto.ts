@@ -12,6 +12,7 @@ import {
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { TipoContratacion, ModalidadSeleccion } from '@prisma/client';
+import { TopeObjeto } from './tope-objeto';
 
 export class UpdateExpedienteGeneralDto {
   @ApiPropertyOptional({ enum: CAUSALES_ME })
@@ -23,6 +24,7 @@ export class UpdateExpedienteGeneralDto {
   @ApiPropertyOptional({ description: 'Objeto de la contratación' })
   @IsString()
   @IsOptional()
+  @TopeObjeto()
   descripcionObjeto?: string;
 
   @ApiPropertyOptional({ description: 'Nomenclatura del proceso' })

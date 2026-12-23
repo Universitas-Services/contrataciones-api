@@ -150,6 +150,28 @@ function plantillaLlena(buffer: Buffer, nombre: string) {
   assert(!/\[object Object\]|undefined/.test(texto), `${nombre}: datos mal convertidos`);
 }
 
+/** Lo que llega al pegar desde Word: ancho cero, espacio duro y salto manual. */
+const PEGADO = 'Situación\u200b documentada\u00a0en la ficha\u000bcon su soporte\u0002';
+const LIMPIO = 'Situación documentada en la ficha\ncon su soporte';
+
+/** QA 22-12: el texto pegado se guarda limpio, también en borrador, y no gasta el tope. */
+async function verificarTextoPegado(cd: string, datos: Record<string, unknown>) {
+  const ruta = `${cd}/fase-1/modulos/actividades-previas`;
+  const guardar = async (estado: string, hechos: string, rechazo?: number) => {
+    await http('PUT', ruta, { estado, datos: { ...datos, hechos } }, rechazo);
+    const { modulos } = await http<{ modulos: Record<string, { datos: { hechos: string } }> }>(
+      'GET',
+      `${cd}/fase-1`,
+    );
+    return modulos['actividades-previas'].datos.hechos;
+  };
+  assert.equal(await guardar('BORRADOR', PEGADO), LIMPIO);
+  const largo = await guardar('COMPLETADO', 'a'.repeat(2990) + '\u200b'.repeat(5) + 'b'.repeat(10));
+  assert.equal(largo.length, 3000, 'los invisibles no gastan el tope');
+  await guardar('COMPLETADO', '\u200b\u200b', 400);
+  assert.equal(await guardar('COMPLETADO', PEGADO), LIMPIO);
+}
+
 async function preparar(
   unidadId: string,
   pdf: Uint8Array<ArrayBuffer>,
@@ -161,7 +183,7 @@ async function preparar(
     'POST',
     '/expedientes/borrador/contratacion-directa',
     {
-      descripcionObjeto: 'Suministro de materiales para la prueba integral de Directa',
+      descripcionObjeto: 'Suministro\u200b de materiales\u00a0para la prueba integral de Directa',
       codigoNomenclatura: codigo,
       tipoContratacion: 'BIENES',
       montoEstimadoBs: 1000,
@@ -173,6 +195,12 @@ async function preparar(
     },
   );
   const id = creado.data.expediente.id;
+  const { descripcionObjeto } = await prisma.expedienteContratacion.findUniqueOrThrow({
+    where: { id },
+  });
+  assert.equal(descripcionObjeto, 'Suministro de materiales para la prueba integral de Directa');
+  // El tope del objeto es el mismo del front.
+  await http('PATCH', `/expedientes/${id}`, { descripcionObjeto: 'a'.repeat(5001) }, 400);
   const cd = `/contratacion-directa/expedientes/${id}`;
   const f4 = `/formalizacion-fase4/expediente/${id}`;
   console.log(`Expediente de prueba ${id} (${codigo})`);
@@ -237,6 +265,8 @@ async function preparar(
       ).id
     : null;
   const baseModulos = modulosFase1Directa(especificaciones);
+  // QA 22-12: con garantía laboral, el contrato debe traer el monto de la fianza.
+  const conFianza = escenario === 'PNF';
   const modulos = recaudo
     ? {
         ...baseModulos,
@@ -251,7 +281,25 @@ async function preparar(
     : {
         ...baseModulos,
         'calificacion-legal': { ...baseModulos['calificacion-legal'], permiteDeclaracionRif: true },
+        ...(conFianza && {
+          'aspectos-generales': {
+            ...baseModulos['aspectos-generales'],
+            requiereGarantiaLaboral: true,
+            porcentajeGarantiaLaboral: 5,
+            retencionFianzaLaboral: true,
+          },
+          'modelo-contrato': {
+            clauses: baseModulos['modelo-contrato'].clauses.map((c) => ({
+              ...c,
+              cuerpoHtml: `${c.cuerpoHtml}<p>Garantías: {modelo_garantia_laboral_cd}</p>`,
+            })),
+          },
+        }),
       };
+  if (!escenario) {
+    await verificarTextoPegado(cd, baseModulos['actividades-previas']);
+    Object.assign(modulos['actividades-previas'], { hechos: PEGADO });
+  }
   for (const [modulo, datos] of Object.entries(modulos)) {
     await http('PUT', `${cd}/fase-1/modulos/${modulo}`, { estado: 'COMPLETADO', datos });
   }
@@ -316,6 +364,7 @@ async function preparar(
       const contenido = await http<Buffer>('GET', `${cd}/documentos/${doc.id}`);
       esWord(contenido);
       plantillaLlena(contenido, tipo);
+      assert(!/[\u200b-\u200d\ufeff]/.test(textoWord(contenido)), `${tipo}: con invisibles`);
       if (tipo === 'CONDICIONES') {
         const zip = await http<Buffer>('GET', `${cd}/fase-1/condiciones.zip`);
         esWord(zip);
@@ -604,7 +653,7 @@ async function verificarParcialNoFavorable(unidadId: string, pdf: Uint8Array<Arr
     montoBs: 900,
     plazoDias: 20,
     plazoTipo: 'CONTINUOS',
-    manoObraBs: 100,
+    manoObraBs: 640,
     cumplimientoTecnico: 'Cumple la ficha técnica',
     capacidadOperativa: 'Existencias y despacho comprobados',
     rnc: 'HABILITADO',
@@ -680,6 +729,11 @@ async function verificarParcialNoFavorable(unidadId: string, pdf: Uint8Array<Arr
   plantillaLlena(word, 'CONTRATO parcial');
   const contratoTexto = textoWord(word);
   assert(!/\[[A-ZÁÉÍÓÚÑ ]{6,}\]/.test(contratoTexto), 'Contrato con corchetes sin resolver');
+  // La fianza es el 5 % de los Bs. 640 de mano de obra, no la mano de obra completa.
+  assert(
+    contratoTexto.includes('la fianza es de TREINTA Y DOS Bolívares (Bs. 32,00)'),
+    'Contrato sin el monto de la fianza laboral',
+  );
   await http('POST', `${f4}/cerrar`);
   const cerrado = await prisma.expedienteContratacion.findUniqueOrThrow({ where: { id } });
   assert.equal(cerrado.estatusProceso, 'CERRADO');
